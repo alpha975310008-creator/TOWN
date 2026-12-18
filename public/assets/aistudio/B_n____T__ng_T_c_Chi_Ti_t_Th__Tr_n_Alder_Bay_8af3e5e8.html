@@ -1,0 +1,2142 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Bản Đồ Chi Tiết Thị Trấn Alder Bay</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Tùy chỉnh thanh cuộn và tương tác bản đồ */
+    body {
+      background-color: #0b1620;
+      color: #e2e8f0;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.45);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.65);
+    }
+    #map-viewport {
+      touch-action: none;
+      cursor: grab;
+    }
+    #map-viewport:active {
+      cursor: grabbing;
+    }
+    /* Hiệu ứng nhấp nháy nhẹ cho điểm đang chọn và lớp bí mật */
+    @keyframes pulseRing {
+      0% { transform: scale(1); opacity: 0.9; }
+      70% { transform: scale(2.2); opacity: 0; }
+      100% { transform: scale(2.2); opacity: 0; }
+    }
+    .pulse-ring {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes glowPulse {
+      0%, 100% { opacity: 0.55; }
+      50% { opacity: 1; }
+    }
+    .secret-glow {
+      animation: glowPulse 2.8s ease-in-out infinite;
+    }
+    .poi-group {
+      cursor: pointer;
+      transition: filter 0.15s ease;
+    }
+    .poi-group:hover {
+      filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.65));
+    }
+    .zone-polygon {
+      cursor: pointer;
+      transition: fill-opacity 0.2s ease, stroke-opacity 0.2s ease;
+    }
+    .zone-polygon:hover {
+      fill-opacity: 0.34;
+      stroke-opacity: 0.95;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col select-none">
+
+  <!-- THANH TIÊU ĐỀ TRÊN CÙNG -->
+  <header class="h-14 shrink-0 bg-slate-900/95 border-b border-slate-800 px-3 sm:px-5 flex items-center justify-between gap-2 z-30 backdrop-blur-md">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-teal-500/15 border border-teal-400/30 flex items-center justify-center shrink-0">
+        <!-- La bàn SVG -->
+        <svg class="w-4 h-4 text-teal-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76" fill="currentColor" opacity="0.25"></polygon>
+          <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>
+        </svg>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-bold text-slate-100 tracking-tight truncate">
+          ALDER BAY <span class="text-teal-400 font-normal hidden sm:inline">— Bản Đồ Thị Trấn Ven Biển</span>
+        </h1>
+        <p class="text-[11px] text-slate-400 font-mono truncate">
+          45.62°N 123.94°W • ~52.000 dân • 7 Phân khu • Rừng Cascadia
+        </p>
+      </div>
+    </div>
+
+    <!-- Thanh tìm kiếm nhanh (Desktop) & Các nút công cụ -->
+    <div class="flex items-center gap-2">
+      <div class="relative hidden md:block w-56 lg:w-64">
+        <input id="search-input" type="text" placeholder="Tìm địa điểm, khu vực..."
+          class="w-full bg-slate-800/90 border border-slate-700 text-xs text-slate-100 placeholder-slate-400 rounded-lg pl-8 pr-3 py-1.5 focus:outline-none focus:border-teal-400 transition">
+        <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <div id="search-results" class="hidden absolute top-full left-0 right-0 mt-1.5 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl max-h-64 overflow-y-auto custom-scroll z-50"></div>
+      </div>
+
+      <!-- Nút bật/tắt GM Secret Mode -->
+      <button id="btn-gm-mode" type="button"
+        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700"
+        title="Bật/tắt lớp bí mật: Nấm phát sáng, hầm vàng, buôn lậu">
+        <span id="gm-dot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+        <span class="hidden sm:inline">Lớp Bí Mật</span>
+        <span class="sm:hidden">GM</span>
+      </button>
+
+      <!-- Nút mở bảng điều khiển trên Mobile -->
+      <button id="btn-toggle-sidebar" type="button"
+        class="lg:hidden flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-teal-600 hover:bg-teal-500 text-white transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+        <span>Chi tiết</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- KHU VỰC CHÍNH: BẢN ĐỒ + SIDEBAR -->
+  <main class="flex-1 flex relative overflow-hidden">
+
+    <!-- KHUNG BẢN ĐỒ TƯƠNG TÁC -->
+    <div id="map-container" class="flex-1 relative bg-[#0c1e2c] overflow-hidden">
+      <div id="map-viewport" class="w-full h-full relative">
+        <!-- SVG Bản đồ địa hình Alder Bay (1400 x 1000) -->
+        <svg id="alder-map-svg" viewBox="0 0 1400 1000" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <!-- Gradient biển Thái Bình Dương -->
+            <linearGradient id="oceanGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#081724" />
+              <stop offset="65%" stop-color="#0f283b" />
+              <stop offset="100%" stop-color="#173a52" />
+            </linearGradient>
+
+            <!-- Gradient đất liền -->
+            <linearGradient id="landGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#1e2c2a" />
+              <stop offset="45%" stop-color="#1c2a26" />
+              <stop offset="78%" stop-color="#162920" />
+              <stop offset="100%" stop-color="#112219" />
+            </linearGradient>
+
+            <!-- Gradient rừng nguyên sinh Cascadia -->
+            <linearGradient id="forestGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stop-color="#143324" stop-opacity="0.65" />
+              <stop offset="40%" stop-color="#0f2d1e" stop-opacity="0.92" />
+              <stop offset="100%" stop-color="#091f14" stop-opacity="1" />
+            </linearGradient>
+
+            <!-- Gradient dãy núi Blackridge -->
+            <linearGradient id="mountainGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#334155" />
+              <stop offset="55%" stop-color="#1e293b" />
+              <stop offset="100%" stop-color="#0f172a" />
+            </linearGradient>
+
+            <!-- Pattern cây thông rừng nguyên sinh -->
+            <pattern id="pinePattern" width="38" height="38" patternUnits="userSpaceOnUse">
+              <path d="M12,18 L16,8 L20,18 Z M14,13 L16,6 L18,13 Z" fill="#1e4d36" opacity="0.55" />
+              <path d="M29,34 L33,24 L37,34 Z M31,29 L33,22 L35,29 Z" fill="#183f2c" opacity="0.5" />
+              <circle cx="6" cy="30" r="2.2" fill="#1a432f" opacity="0.35" />
+            </pattern>
+
+            <!-- Pattern đầm lầy cửa sông -->
+            <pattern id="marshPattern" width="24" height="16" patternUnits="userSpaceOnUse">
+              <line x1="3" y1="8" x2="11" y2="8" stroke="#38bdf8" stroke-width="1" opacity="0.22" />
+              <line x1="14" y1="13" x2="21" y2="13" stroke="#38bdf8" stroke-width="1" opacity="0.18" />
+              <path d="M7,8 L6,4 M8,8 L9,4" stroke="#4ade80" stroke-width="0.9" opacity="0.25" />
+            </pattern>
+
+            <!-- Pattern vùng mất sóng (chéo đỏ nhạt) -->
+            <pattern id="noSignalPattern" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="16" stroke="#f43f5e" stroke-width="2" opacity="0.22" />
+            </pattern>
+
+            <!-- Ánh sáng xanh nấm Ghostcap -->
+            <radialGradient id="ghostcapGlow" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.7" />
+              <stop offset="55%" stop-color="#10b981" stop-opacity="0.28" />
+              <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+            </radialGradient>
+
+            <!-- Bóng mềm cho nhãn -->
+            <filter id="textShadow" x="-15%" y="-15%" width="130%" height="130%">
+              <feDropShadow dx="0" dy="1" stdDeviation="1.6" flood-color="#020617" flood-opacity="0.95" />
+            </filter>
+          </defs>
+
+          <!-- NHÓM GỐC ĐỂ PAN/ZOOM -->
+          <g id="map-world">
+
+            <!-- ================= LỚP 1: BIỂN & ĐỊA HÌNH CƠ BẢN ================= -->
+            <g id="layer-terrain">
+              <!-- Nền Thái Bình Dương -->
+              <rect x="-400" y="-300" width="2200" height="1600" fill="url(#oceanGrad)" />
+
+              <!-- Lưới tọa độ hải đồ mờ -->
+              <g stroke="#38bdf8" stroke-opacity="0.06" stroke-width="1">
+                <line x1="0" y1="200" x2="1400" y2="200" />
+                <line x1="0" y1="400" x2="1400" y2="400" />
+                <line x1="0" y1="600" x2="1400" y2="600" />
+                <line x1="0" y1="800" x2="1400" y2="800" />
+                <line x1="200" y1="0" x2="200" y2="1000" />
+                <line x1="400" y1="0" x2="400" y2="1000" />
+                <line x1="600" y1="0" x2="600" y2="1000" />
+                <line x1="800" y1="0" x2="800" y2="1000" />
+                <line x1="1000" y1="0" x2="1000" y2="1000" />
+                <line x1="1200" y1="0" x2="1200" y2="1000" />
+              </g>
+
+              <!-- Đường đồng mức độ sâu ven bờ -->
+              <path d="M 110,0 C 130,110 70,155 45,210 C 30,245 65,295 160,335 C 245,375 295,435 280,535 C 265,640 195,710 175,830 C 165,895 185,950 205,1000"
+                fill="none" stroke="#38bdf8" stroke-opacity="0.14" stroke-width="2" stroke-dasharray="8 6" />
+              <path d="M 170,0 C 185,105 120,165 110,210 C 102,250 165,285 255,335 C 335,380 355,460 335,560 C 315,650 250,720 235,840 C 228,900 245,950 265,1000"
+                fill="none" stroke="#7dd3fc" stroke-opacity="0.16" stroke-width="1.5" />
+
+              <!-- Đảo nhỏ ngoài khơi (tuyến phà South Marina) -->
+              <path d="M 35,610 C 55,585 95,585 112,612 C 122,638 104,675 74,682 C 45,686 22,648 35,610 Z"
+                fill="#1d322b" stroke="#335348" stroke-width="1.5" />
+              <text x="72" y="642" text-anchor="middle" fill="#94a3b8" font-size="10" font-weight="600" filter="url(#textShadow)">Đảo Seal Rock</text>
+
+              <!-- ĐẤT LIỀN CHÍNH (Bờ biển uốn lượn tạo Mũi Beacon Point ở Tây Bắc & Vịnh nước sâu ở giữa) -->
+              <path id="mainland-shape" d="
+                M 330,0
+                L 1400,0 L 1400,1000 L 345,1000
+                C 320,930 295,865 305,795
+                C 312,745 345,710 400,692
+                C 420,685 435,668 422,652
+                C 395,622 365,615 360,565
+                C 355,512 382,462 410,432
+                C 430,410 412,370 368,342
+                C 312,306 205,286 155,255
+                C 122,235 128,195 170,175
+                C 225,148 275,115 305,65
+                C 318,42 325,20 330,0 Z"
+                fill="url(#landGrad)" stroke="#475569" stroke-width="2" />
+
+              <!-- Bãi cát xám ven biển phía Nam & Bắc -->
+              <path d="M 305,795 C 312,745 345,710 385,696 L 405,712 C 362,730 336,760 330,805 C 322,865 342,930 368,1000 L 345,1000 C 320,930 295,865 305,795 Z"
+                fill="#78716c" opacity="0.32" />
+              <!-- Vách đá Bazan quanh mũi Beacon Point -->
+              <path d="M 155,255 C 122,235 128,195 170,175 C 215,152 260,122 292,82"
+                fill="none" stroke="#94a3b8" stroke-width="4" stroke-dasharray="4 3" opacity="0.45" />
+
+              <!-- Sông Alder & Nhánh suối chảy từ núi Blackridge qua rừng đổ ra Cửa Sông phía Nam -->
+              <!-- Đầm lầy cửa sông (Estuary Marsh) sát Rust Flats -->
+              <path d="M 380,695 C 430,680 485,685 525,715 C 555,738 565,775 510,795 C 455,810 410,780 390,745 C 378,722 365,705 380,695 Z"
+                fill="#123447" opacity="0.72" />
+              <path d="M 380,695 C 430,680 485,685 525,715 C 555,738 565,775 510,795 C 455,810 410,780 390,745 C 378,722 365,705 380,695 Z"
+                fill="url(#marshPattern)" />
+
+              <!-- Dòng sông Alder chính -->
+              <path d="M 1400,660 C 1290,655 1210,615 1130,625 C 1040,636 965,685 880,695 C 790,705 710,675 620,700 C 545,720 480,735 415,718 C 385,710 365,702 350,708"
+                fill="none" stroke="#1e5c7a" stroke-width="11" stroke-linecap="round" opacity="0.78" />
+              <path d="M 1400,660 C 1290,655 1210,615 1130,625 C 1040,636 965,685 880,695 C 790,705 710,675 620,700 C 545,720 480,735 415,718 C 385,710 365,702 350,708"
+                fill="none" stroke="#38bdf8" stroke-width="2" stroke-opacity="0.35" stroke-linecap="round" />
+
+              <!-- Nhánh suối thượng nguồn từ Mỏ Than Blackridge (suối có dấu hiệu ô nhiễm) -->
+              <path d="M 1245,175 C 1185,235 1150,310 1110,385 C 1075,450 1045,540 1005,648"
+                fill="none" stroke="#387780" stroke-width="4.5" stroke-linecap="round" opacity="0.75" />
+              <path d="M 1245,175 C 1185,235 1150,310 1110,385 C 1075,450 1045,540 1005,648"
+                fill="none" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="4 5" opacity="0.55" />
+
+              <!-- RỪNG NGUYÊN SINH CASCADIA (Phía Đông kéo dài hàng trăm km) -->
+              <path d="M 1030,0 L 1400,0 L 1400,1000 L 960,1000 C 985,890 1020,820 1005,720 C 990,630 960,550 975,450 C 990,340 1045,250 1035,140 C 1030,85 1020,40 1030,0 Z"
+                fill="url(#forestGrad)" />
+              <path d="M 1030,0 L 1400,0 L 1400,1000 L 960,1000 C 985,890 1020,820 1005,720 C 990,630 960,550 975,450 C 990,340 1045,250 1035,140 C 1030,85 1020,40 1030,0 Z"
+                fill="url(#pinePattern)" />
+
+              <!-- DÃY NÚI BLACKRIDGE & MỎ THAN LỘ THIÊN (Góc Đông Bắc) -->
+              <g id="blackridge-mountains">
+                <path d="M 1110,0 L 1400,0 L 1400,310 C 1330,295 1275,270 1220,230 C 1165,190 1130,115 1110,0 Z"
+                  fill="url(#mountainGrad)" opacity="0.88" />
+                <!-- Đường đồng mức núi -->
+                <path d="M 1155,15 C 1175,110 1215,175 1275,215 C 1320,245 1365,260 1398,268" fill="none" stroke="#64748b" stroke-width="1" opacity="0.4" />
+                <path d="M 1195,8 C 1215,85 1255,140 1315,178 C 1345,195 1375,208 1398,215" fill="none" stroke="#94a3b8" stroke-width="1" opacity="0.35" />
+                <!-- Vết cắt bậc thang của Mỏ Than Lộ Thiên Blackridge -->
+                <ellipse cx="1285" cy="128" rx="64" ry="38" transform="rotate(-14 1285 128)" fill="#0f172a" stroke="#475569" stroke-width="2" />
+                <ellipse cx="1285" cy="128" rx="48" ry="27" transform="rotate(-14 1285 128)" fill="#1e293b" stroke="#64748b" stroke-width="1.3" stroke-dasharray="5 3" />
+                <ellipse cx="1286" cy="129" rx="30" ry="16" transform="rotate(-14 1286 129)" fill="#090d16" stroke="#94a3b8" stroke-width="1" />
+                <ellipse cx="1286" cy="129" rx="14" ry="7" transform="rotate(-14 1286 129)" fill="#164e63" opacity="0.8" />
+              </g>
+
+              <!-- Cầu cảng Old Wharf (Pier 1-6 & South Marina) -->
+              <g stroke="#94a3b8" stroke-width="3.5" stroke-linecap="round" opacity="0.85">
+                <!-- Pier 1-3 (Bến cá) -->
+                <line x1="395" y1="452" x2="345" y2="442" />
+                <line x1="382" y1="478" x2="332" y2="472" />
+                <line x1="372" y1="504" x2="322" y2="500" />
+                <!-- Pier 4-6 (Bến hàng hóa) -->
+                <line x1="364" y1="538" x2="306" y2="540" stroke-width="5" stroke="#cbd5e1" />
+                <line x1="362" y1="564" x2="306" y2="568" stroke-width="5" stroke="#cbd5e1" />
+                <!-- South Marina -->
+                <line x1="374" y1="608" x2="326" y2="620" stroke="#38bdf8" stroke-width="3" />
+                <line x1="388" y1="628" x2="345" y2="644" stroke="#38bdf8" stroke-width="3" />
+              </g>
+
+              <!-- Nhãn địa lý lớn -->
+              <text x="115" y="455" fill="#38bdf8" fill-opacity="0.32" font-size="22" font-weight="800" letter-spacing="6" transform="rotate(-90 115 455)">THÁI BÌNH DƯƠNG</text>
+              <text x="265" y="492" fill="#7dd3fc" fill-opacity="0.45" font-size="14" font-weight="700" letter-spacing="3" text-anchor="middle">VỊNH ALDER</text>
+              <text x="1225" y="545" fill="#4ade80" fill-opacity="0.36" font-size="18" font-weight="800" letter-spacing="3" text-anchor="middle">RỪNG NGUYÊN SINH</text>
+              <text x="1225" y="570" fill="#4ade80" fill-opacity="0.32" font-size="15" font-weight="700" letter-spacing="4" text-anchor="middle">CASCADIA (EMERALD SPINE)</text>
+              <text x="1225" y="592" fill="#86efac" fill-opacity="0.3" font-size="11" font-style="italic" text-anchor="middle">← Kéo dài hàng trăm km về phía Đông →</text>
+              <text x="1285" y="65" fill="#cbd5e1" fill-opacity="0.55" font-size="12" font-weight="700" letter-spacing="2" text-anchor="middle">DÃY NÚI BLACKRIDGE</text>
+              <text x="255" y="885" fill="#94a3b8" fill-opacity="0.55" font-size="11" font-weight="600" text-anchor="middle">Bãi Biển Phía Nam</text>
+              <text x="255" y="900" fill="#64748b" font-size="9.5" text-anchor="middle">(Driftwood Beach)</text>
+            </g>
+
+            <!-- ================= LỚP 2: 7 PHÂN KHU HÀNH CHÍNH ================= -->
+            <g id="layer-zones"></g>
+
+            <!-- ================= LỚP 3: AN NINH, PHỦ SÓNG & RỦI RO TỰ NHIÊN ================= -->
+            <g id="layer-hazards" class="hidden">
+              <!-- Vùng mất sóng hoàn toàn trong rừng nguyên sinh -->
+              <path d="M 1075,0 L 1400,0 L 1400,1000 L 1035,1000 C 1055,840 1075,670 1050,500 C 1035,360 1090,180 1075,0 Z"
+                fill="url(#noSignalPattern)" stroke="#f43f5e" stroke-width="1.5" stroke-dasharray="6 4" stroke-opacity="0.55" />
+              <rect x="1125" y="465" width="195" height="24" rx="6" fill="#4c0519" fill-opacity="0.88" stroke="#f43f5e" stroke-width="1" />
+              <text x="1222" y="481" text-anchor="middle" fill="#fda4af" font-size="10.5" font-weight="700">⚠ MẤT SÓNG DI ĐỘNG (RỪNG SÂU)</text>
+
+              <!-- Vùng nguy hiểm an ninh / ngập trũng Rust Flats -->
+              <ellipse cx="520" cy="755" rx="115" ry="72" fill="#ef4444" fill-opacity="0.14" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="5 4" />
+              <text x="520" y="838" text-anchor="middle" fill="#fca5a5" font-size="10" font-weight="700" filter="url(#textShadow)">⚠ An ninh phức tạp • Ngập triều cường • Sóng 4G yếu</text>
+
+              <!-- Cảnh báo sóng lén & vách đá trơn -->
+              <path d="M 145,260 C 110,235 122,188 170,168" fill="none" stroke="#f59e0b" stroke-width="4" stroke-dasharray="5 4" opacity="0.8" />
+              <text x="158" y="152" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="700" filter="url(#textShadow)">⚠ Vách đá trơn & Rớt sóng</text>
+
+              <path d="M 305,795 C 298,865 318,935 342,990" fill="none" stroke="#f59e0b" stroke-width="4" stroke-dasharray="6 4" opacity="0.8" />
+              <text x="262" y="948" text-anchor="middle" fill="#fcd34d" font-size="10" font-weight="700" filter="url(#textShadow)">⚠ Sóng lén (Sneaker Waves)</text>
+
+              <!-- Đường dây điện dễ đứt khi bão gió ở Maple & Mud -->
+              <circle cx="845" cy="790" r="88" fill="#eab308" fill-opacity="0.08" stroke="#eab308" stroke-width="1.2" stroke-dasharray="4 4" />
+              <text x="845" y="892" text-anchor="middle" fill="#fde047" font-size="9.5" font-weight="600" filter="url(#textShadow)">⚡ Dễ mất điện/Wi-Fi khi bão gió mùa đông</text>
+            </g>
+
+            <!-- ================= LỚP 4: GIAO THÔNG (QL 101, XE BUÝT, ĐƯỜNG SẮT, PHÀ) ================= -->
+            <g id="layer-transport">
+              <!-- Tuyến phà South Marina -> Đảo Seal Rock -->
+              <path d="M 332,626 Q 210,648 110,636" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 6" opacity="0.7" />
+              <text x="220" y="655" text-anchor="middle" fill="#7dd3fc" font-size="9.5" font-weight="600" filter="url(#textShadow)">Tuyến Phà Dân Sinh</text>
+
+              <!-- Nhánh đường sắt chở than cũ (Mỏ Blackridge -> Timberline -> Rust Flats -> Pier 4-6) -->
+              <path d="M 1235,155 C 1140,210 1020,255 925,330 C 845,395 795,535 715,635 C 655,705 585,738 505,715 C 445,695 405,630 368,555"
+                fill="none" stroke="#78716c" stroke-width="3.5" opacity="0.85" />
+              <path d="M 1235,155 C 1140,210 1020,255 925,330 C 845,395 795,535 715,635 C 655,705 585,738 505,715 C 445,695 405,630 368,555"
+                fill="none" stroke="#d6d3d1" stroke-width="1.5" stroke-dasharray="2 7" opacity="0.75" />
+
+              <!-- Quốc lộ ven biển 101 (Highway 101 - Bắc sang Nam) -->
+              <path d="M 480,0 C 495,95 535,180 565,280 C 590,365 595,455 590,545 C 585,635 520,705 460,795 C 415,865 395,935 398,1000"
+                fill="none" stroke="#0f172a" stroke-width="9" stroke-linecap="round" />
+              <path d="M 480,0 C 495,95 535,180 565,280 C 590,365 595,455 590,545 C 585,635 520,705 460,795 C 415,865 395,935 398,1000"
+                fill="none" stroke="#f59e0b" stroke-width="3.5" stroke-linecap="round" opacity="0.9" />
+
+              <!-- Trục đường Đông-Tây (Cảng Old Wharf -> Downtown -> Timberline -> Đường núi lên Mỏ) -->
+              <path d="M 380,490 C 460,488 530,485 605,475 C 710,462 795,425 895,380 C 985,340 1060,290 1135,230 C 1185,190 1225,165 1255,148"
+                fill="none" stroke="#0f172a" stroke-width="7.5" stroke-linecap="round" />
+              <path d="M 380,490 C 460,488 530,485 605,475 C 710,462 795,425 895,380 C 985,340 1060,290 1135,230 C 1185,190 1225,165 1255,148"
+                fill="none" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity="0.85" />
+
+              <!-- Đường nối Downtown -> Maple & Mud Suburbs -> Bìa rừng Đông Nam -->
+              <path d="M 595,520 C 660,565 735,630 805,715 C 845,765 895,800 965,815"
+                fill="none" stroke="#0f172a" stroke-width="6.5" stroke-linecap="round" />
+              <path d="M 595,520 C 660,565 735,630 805,715 C 845,765 895,800 965,815"
+                fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linecap="round" opacity="0.85" />
+
+              <!-- Đường ven biển lên Cliffside Estates & Mũi Hải Đăng Beacon Point -->
+              <path d="M 525,215 C 445,220 365,215 290,222 C 235,228 195,225 162,218"
+                fill="none" stroke="#0f172a" stroke-width="6" stroke-linecap="round" />
+              <path d="M 525,215 C 445,220 365,215 290,222 C 235,228 195,225 162,218"
+                fill="none" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round" opacity="0.8" />
+
+              <!-- Đường nối Downtown -> Hillcrest Campus -->
+              <path d="M 588,430 C 625,355 665,285 690,230"
+                fill="none" stroke="#0f172a" stroke-width="6" stroke-linecap="round" />
+              <path d="M 588,430 C 625,355 665,285 690,230"
+                fill="none" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round" opacity="0.85" />
+
+              <!-- Đường mòn đi bộ trong rừng Cascadia -->
+              <path d="M 970,385 C 1045,415 1105,470 1165,510 M 965,815 C 1030,825 1090,780 1150,735"
+                fill="none" stroke="#86efac" stroke-width="1.8" stroke-dasharray="4 5" opacity="0.55" />
+
+              <!-- CÁC TUYẾN XE BUÝT ALDER TRANSIT -->
+              <g id="bus-routes" opacity="0.9">
+                <!-- Tuyến số 1 (Coastline: Old Wharf -> Downtown -> Cliffside) -->
+                <path d="M 412,512 L 584,486 L 560,295 L 485,222 L 315,222"
+                  fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-dasharray="8 4" />
+                <!-- Tuyến số 4 (Maple Line: Maple & Mud -> Downtown -> Hillcrest) -->
+                <path d="M 855,775 C 790,715 715,610 594,505 L 594,455 C 628,368 665,295 692,235"
+                  fill="none" stroke="#4ade80" stroke-width="2.6" stroke-dasharray="8 4" />
+                <!-- Tuyến số 7 (Timber: Downtown -> Timberline -> Trạm Kiểm Lâm) -->
+                <path d="M 605,478 C 715,464 810,422 962,368"
+                  fill="none" stroke="#fb923c" stroke-width="2.4" stroke-dasharray="8 4" />
+              </g>
+
+              <!-- Biển hiệu Quốc lộ 101 -->
+              <g transform="translate(558, 355)">
+                <rect x="-20" y="-11" width="40" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1.5" />
+                <text x="0" y="4" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="800" font-family="JetBrains Mono">US 101</text>
+              </g>
+              <g transform="translate(425, 865)">
+                <rect x="-20" y="-11" width="40" height="22" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1.5" />
+                <text x="0" y="4" text-anchor="middle" fill="#fbbf24" font-size="10" font-weight="800" font-family="JetBrains Mono">US 101</text>
+              </g>
+            </g>
+
+            <!-- ================= LỚP 5: BÍ MẬT & THẾ GIỚI NGẦM (GM MODE) ================= -->
+            <g id="layer-secrets" class="hidden">
+              <!-- Tuyến thuyền máy buôn lậu tắt đèn ngoài vịnh (Pier 4-6 / Cửa sông -> Mũi Beacon -> Hải phận) -->
+              <path d="M 385,688 C 315,675 265,615 265,540 C 265,445 245,355 150,295 C 95,260 65,220 20,175"
+                fill="none" stroke="#22d3ee" stroke-width="2.5" stroke-dasharray="5 6" class="secret-glow" />
+              <text x="200" y="410" fill="#67e8f9" font-size="10" font-weight="700" transform="rotate(-76 200 410)" filter="url(#textShadow)">
+                Tuyến thuyền máy không đèn (Chuyển tải Ghostcap)
+              </text>
+
+              <!-- Đường vận chuyển nội bộ từ Hầm vàng & Rừng -> Xưởng sấy Timberline -> Kho than cũ Rust Flats -->
+              <path d="M 1118,285 C 1035,345 965,418 912,445 C 815,495 725,585 572,692"
+                fill="none" stroke="#34d399" stroke-width="2" stroke-dasharray="3 5" opacity="0.85" />
+
+              <!-- Vùng phát sáng nấm Blue Lantern / Ghostcap -->
+              <circle cx="1118" cy="285" r="46" fill="url(#ghostcapGlow)" class="secret-glow" />
+              <circle cx="1172" cy="518" r="54" fill="url(#ghostcapGlow)" class="secret-glow" />
+              <circle cx="1148" cy="735" r="38" fill="url(#ghostcapGlow)" class="secret-glow" />
+            </g>
+
+            <!-- ================= LỚP 6: ĐƯỜNG ĐO KHOẢNG CÁCH / LỘ TRÌNH ================= -->
+            <g id="layer-route"></g>
+
+            <!-- ================= LỚP 7: CÁC ĐIỂM ĐÁNH DẤU (POIs) ================= -->
+            <g id="layer-pois"></g>
+
+            <!-- LA BÀN GÓC BẢN ĐỒ -->
+            <g transform="translate(88, 92)">
+              <circle cx="0" cy="0" r="34" fill="#0f172a" fill-opacity="0.72" stroke="#334155" stroke-width="1.5" />
+              <polygon points="0,-24 6,-4 0,-8 -6,-4" fill="#2dd4bf" />
+              <polygon points="0,24 6,4 0,8 -6,4" fill="#64748b" />
+              <polygon points="24,0 4,-6 8,0 4,6" fill="#475569" />
+              <polygon points="-24,0 -4,-6 -8,0 -4,6" fill="#475569" />
+              <text x="0" y="-27" text-anchor="middle" fill="#2dd4bf" font-size="10" font-weight="800">B</text>
+              <text x="0" y="34" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700">N</text>
+              <text x="30" y="3" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700">Đ</text>
+              <text x="-30" y="3" text-anchor="middle" fill="#94a3b8" font-size="9" font-weight="700">T</text>
+            </g>
+
+            <!-- THƯỚC TỶ LỆ BẢN ĐỒ -->
+            <g transform="translate(54, 945)">
+              <rect x="0" y="-14" width="168" height="32" rx="6" fill="#0f172a" fill-opacity="0.78" stroke="#334155" stroke-width="1" />
+              <line x1="14" y1="6" x2="114" y2="6" stroke="#cbd5e1" stroke-width="2" />
+              <line x1="14" y1="1" x2="14" y2="10" stroke="#cbd5e1" stroke-width="2" />
+              <line x1="64" y1="3" x2="64" y2="9" stroke="#cbd5e1" stroke-width="1.5" />
+              <line x1="114" y1="1" x2="114" y2="10" stroke="#cbd5e1" stroke-width="2" />
+              <text x="14" y="-2" fill="#94a3b8" font-size="9" font-family="JetBrains Mono">0</text>
+              <text x="64" y="-2" text-anchor="middle" fill="#94a3b8" font-size="9" font-family="JetBrains Mono">1.5 km</text>
+              <text x="114" y="-2" text-anchor="middle" fill="#e2e8f0" font-size="9" font-weight="600" font-family="JetBrains Mono">3 km</text>
+              <text x="142" y="8" text-anchor="middle" fill="#64748b" font-size="8.5" font-family="JetBrains Mono">(tương đối)</text>
+            </g>
+
+          </g>
+        </svg>
+      </div>
+
+      <!-- THANH ĐIỀU KHIỂN LAYER NỔI (Góc trên trái bản đồ) -->
+      <div class="absolute top-3 left-3 z-20 flex flex-wrap gap-1.5 max-w-[calc(100%-6rem)]">
+        <button data-layer="zones" class="layer-chip active px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-teal-500/20 border border-teal-400/50 text-teal-200 backdrop-blur-md transition hover:bg-teal-500/30">
+          7 Phân khu
+        </button>
+        <button data-layer="transport" class="layer-chip active px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500/20 border border-amber-400/50 text-amber-200 backdrop-blur-md transition hover:bg-amber-500/30">
+          Giao thông & Buýt
+        </button>
+        <button data-layer="hazards" class="layer-chip px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900/80 border border-slate-700 text-slate-300 backdrop-blur-md transition hover:bg-slate-800">
+          Sóng & An ninh
+        </button>
+        <button id="btn-focus-alex" type="button" class="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 backdrop-blur-md transition hover:bg-emerald-500/30">
+          🏠 Nhà Alex
+        </button>
+      </div>
+
+      <!-- CỤM NÚT ZOOM & RESET (Góc dưới phải bản đồ) -->
+      <div class="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5">
+        <button id="btn-zoom-in" type="button" aria-label="Phóng to"
+          class="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-100 flex items-center justify-center shadow-lg backdrop-blur-md text-lg font-bold transition">
+          +
+        </button>
+        <button id="btn-zoom-out" type="button" aria-label="Thu nhỏ"
+          class="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-slate-100 flex items-center justify-center shadow-lg backdrop-blur-md text-lg font-bold transition">
+          −
+        </button>
+        <button id="btn-zoom-reset" type="button" aria-label="Đặt lại góc nhìn" title="Toàn cảnh thị trấn"
+          class="w-10 h-10 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700 text-teal-400 flex items-center justify-center shadow-lg backdrop-blur-md transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- CHÚ THÍCH NHANH GÓC DƯỚI TRÁI (Desktop) -->
+      <div class="hidden sm:flex absolute bottom-4 left-4 z-20 bg-slate-900/85 border border-slate-800 rounded-xl px-3 py-2 backdrop-blur-md items-center gap-3 text-[11px] text-slate-300 shadow-lg">
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>Đời sống/Nhà</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span>Cảng/Y tế/Công</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>Quán/Mua sắm</span>
+        <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>Rust Flats/Rủi ro</span>
+        <span id="legend-secret" class="hidden items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-cyan-300 shadow-[0_0_8px_#22d3ee]"></span>Bí mật (GM)</span>
+      </div>
+
+      <!-- THÔNG BÁO TOAST NỔI (Thay cho alert) -->
+      <div id="map-toast" class="pointer-events-none opacity-0 transition-opacity duration-300 absolute top-14 left-1/2 -translate-x-1/2 z-30 bg-slate-900/95 border border-teal-500/40 text-teal-200 text-xs font-medium px-4 py-2 rounded-full shadow-2xl">
+        Thông báo
+      </div>
+    </div>
+
+    <!-- SIDEBAR CHI TIẾT, LỌC & TÍNH THỜI GIAN DI CHUYỂN -->
+    <aside id="sidebar"
+      class="fixed lg:static inset-y-14 right-0 w-full sm:w-96 lg:w-[390px] shrink-0 bg-slate-900/98 border-l border-slate-800 flex flex-col z-40 transform translate-x-full lg:translate-x-0 transition-transform duration-300">
+
+      <!-- Tab chuyển chế độ trong Sidebar -->
+      <div class="flex border-b border-slate-800 px-2 pt-2 gap-1 shrink-0 bg-slate-950/40">
+        <button data-tab="info" class="sidebar-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-teal-400 text-teal-300 bg-slate-900/80 transition">
+          Thông Tin
+        </button>
+        <button data-tab="directory" class="sidebar-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          Địa Điểm (<span id="poi-count">0</span>)
+        </button>
+        <button data-tab="travel" class="sidebar-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">
+          Di Chuyển
+        </button>
+        <button id="btn-close-sidebar" type="button" class="lg:hidden px-2.5 text-slate-400 hover:text-white text-lg leading-none">
+          ×
+        </button>
+      </div>
+
+      <!-- TAB 1: THÔNG TIN CHI TIẾT ĐỊA ĐIỂM / PHÂN KHU -->
+      <div id="tab-info" class="flex-1 overflow-y-auto custom-scroll p-4 space-y-4">
+        <!-- Nội dung được render động bởi JS -->
+      </div>
+
+      <!-- TAB 2: DANH BẠ ĐỊA ĐIỂM & BỘ LỌC -->
+      <div id="tab-directory" class="hidden flex-1 flex flex-col overflow-hidden">
+        <div class="p-3 border-b border-slate-800 space-y-2 shrink-0">
+          <input id="mobile-search-input" type="text" placeholder="Lọc nhanh địa điểm..."
+            class="w-full bg-slate-800 border border-slate-700 text-xs text-slate-100 placeholder-slate-400 rounded-lg px-3 py-2 focus:outline-none focus:border-teal-400">
+          <div class="flex flex-wrap gap-1.5" id="category-filters">
+            <button data-cat="all" class="cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-teal-600 text-white">Tất cả</button>
+            <button data-cat="living" class="cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Đời sống</button>
+            <button data-cat="civic" class="cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Cảng & Công</button>
+            <button data-cat="commerce" class="cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Dịch vụ</button>
+            <button data-cat="underbelly" class="cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Rust Flats</button>
+            <button data-cat="landmark" class="cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">Mỏ & Địa danh</button>
+          </div>
+        </div>
+        <div id="directory-list" class="flex-1 overflow-y-auto custom-scroll p-3 space-y-2"></div>
+      </div>
+
+      <!-- TAB 3: TÍNH KHOẢNG CÁCH & THỜI GIAN DI CHUYỂN -->
+      <div id="tab-travel" class="hidden flex-1 overflow-y-auto custom-scroll p-4 space-y-4">
+        <div class="bg-slate-800/60 border border-slate-700/80 rounded-xl p-3.5 space-y-3">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-teal-400">Ước Lượng Thời Gian Di Chuyển</h3>
+          <p class="text-xs text-slate-400 leading-relaxed">
+            Chọn hai điểm bất kỳ trên bản đồ để vẽ tuyến đường và ước tính thời gian thực tế theo hạ tầng Alder Bay (có tính địa hình núi/rừng).
+          </p>
+
+          <div class="space-y-2.5">
+            <div>
+              <label class="block text-[11px] font-medium text-slate-400 mb-1">Điểm xuất phát</label>
+              <select id="route-from" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 focus:outline-none focus:border-teal-400"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium text-slate-400 mb-1">Điểm đến</label>
+              <select id="route-to" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 focus:outline-none focus:border-teal-400"></select>
+            </div>
+            <div class="flex gap-2 pt-1">
+              <button id="btn-calc-route" type="button" class="flex-1 bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold py-2 rounded-lg transition">
+                Vẽ & Tính Tuyến
+              </button>
+              <button id="btn-clear-route" type="button" class="px-3 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-medium py-2 rounded-lg transition">
+                Xóa
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Kết quả lộ trình -->
+        <div id="route-result" class="hidden bg-slate-800/80 border border-teal-500/30 rounded-xl p-3.5 space-y-3"></div>
+
+        <!-- Bảng mạng lưới xe buýt Alder Transit -->
+        <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-3.5 space-y-2.5">
+          <h4 class="text-xs font-bold text-slate-200 uppercase tracking-wider">Mạng Lưới Xe Buýt Alder Transit</h4>
+          <div class="space-y-2 text-xs">
+            <div class="flex items-start gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-sky-400 mt-1 shrink-0"></span>
+              <div>
+                <p class="font-semibold text-sky-300">Tuyến 1 — Coastline</p>
+                <p class="text-slate-400 text-[11px]">Old Wharf ↔ Downtown ↔ Cliffside (30 phút/chuyến)</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 mt-1 shrink-0"></span>
+              <div>
+                <p class="font-semibold text-emerald-300">Tuyến 4 — Maple Line (Tuyến của Alex)</p>
+                <p class="text-slate-400 text-[11px]">Maple & Mud ↔ Downtown ↔ Hillcrest (~25 phút, chuyến cuối 22:30)</p>
+              </div>
+            </div>
+            <div class="flex items-start gap-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-orange-400 mt-1 shrink-0"></span>
+              <div>
+                <p class="font-semibold text-orange-300">Tuyến 7 — Timber</p>
+                <p class="text-slate-400 text-[11px]">Downtown ↔ Timberline ↔ Trạm Kiểm Lâm bìa rừng</p>
+              </div>
+            </div>
+            <p class="text-[11px] text-amber-300/90 pt-1 border-t border-slate-800">
+              Lưu ý: Xe buýt chỉ dừng ở trục QL 101 ngoài rìa <strong>Rust Flats</strong>, không đi sâu vào khu nhà di động. Vé $2/lượt hoặc $35/tháng sinh viên.
+            </p>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <script>
+    // =========================================================================
+    // DỮ LIỆU CỐT LÕI BẢN ĐỒ THỊ TRẤN ALDER BAY
+    // =========================================================================
+
+    const ZONES = [
+      {
+        id: 'cliffside',
+        name: 'Cliffside Estates & Beacon Point',
+        shortName: 'CLIFFSIDE & BEACON POINT',
+        labelPos: { x: 285, y: 185 },
+        color: '#a855f7',
+        points: '155,255 128,205 170,175 290,90 420,90 465,175 450,270 330,295 215,280',
+        classTier: 'Thượng lưu & Giàu mới nổi (Remote Tech, Bác sĩ, Doanh nhân)',
+        safety: 'Rất an toàn (Camera tư nhân & tuần tra riêng; mũi hải đăng vắng về đêm)',
+        signal: 'Cáp quang/Starlink mạnh tại biệt thự • Rớt sóng cục bộ sát vách đá',
+        vibe: 'Mũi đất cao lộng gió nhìn thẳng ra Thái Bình Dương. Biệt thự kính hiện đại tách biệt hoàn toàn với phần còn lại của thị trấn; đầu mũi là Ngọn hải đăng cổ ngừng hoạt động.',
+        notes: 'Gia đình nhà đầu tư mỏ than Blackridge từng sống tại đây trước khi phá sản và bị ngân hàng phong tỏa tài sản.'
+      },
+      {
+        id: 'hillcrest',
+        name: 'Hillcrest Campus & University Quarter',
+        shortName: 'HILLCREST CAMPUS',
+        labelPos: { x: 705, y: 195 },
+        color: '#38bdf8',
+        points: '515,115 795,105 845,220 795,305 605,310 545,255',
+        classTier: 'Sinh viên, Giảng viên & Tầng lớp trí thức trẻ',
+        safety: 'An toàn vừa phải (Thi thoảng trộm xe đạp ban đêm quanh KTX)',
+        signal: '5G rất mạnh • Wi-Fi trường đại học phủ kín khuôn viên',
+        vibe: 'Sườn đồi thoai thoải ngắm được mặt vịnh. Năng động ban ngày với giảng đường, quán cà phê, tiệm giặt là tự động và các câu lạc bộ bảo vệ môi trường.',
+        notes: 'Không gian học tập chính của Alex. Cách nhà ở Maple & Mud 15 phút lái xe hoặc 25 phút đi buýt tuyến 4.'
+      },
+      {
+        id: 'downtown',
+        name: 'Downtown Alder',
+        shortName: 'DOWNTOWN ALDER',
+        labelPos: { x: 610, y: 470 },
+        color: '#f59e0b',
+        points: '485,355 725,355 740,565 510,590 475,515',
+        classTier: 'Trung lưu đô thị, Viên chức, Ngân hàng & Thương nhân',
+        safety: 'An toàn ngày • Thưa vắng sau 21:00 (vài vụ xô xát say xỉn cuối tuần)',
+        signal: '5G & Cáp quang ổn định nhất toàn thị trấn',
+        vibe: 'Lõi hành chính–thương mại nơi giao cắt Quốc lộ 101 và trục đường rừng. Dãy nhà gạch từ thời cơn sốt vàng 1884 xen lẫn tòa văn phòng, bệnh viện và thư viện.',
+        notes: 'Nơi đặt Tòa Thị Chính đang chia rẽ gay gắt vì dự án resort và lỗ hổng ngân sách sau vụ sập mỏ Blackridge.'
+      },
+      {
+        id: 'old_wharf',
+        name: 'Old Wharf & Harbourfront',
+        shortName: 'OLD WHARF & CẢNG',
+        labelPos: { x: 405, y: 525 },
+        color: '#0ea5e9',
+        points: '345,425 468,405 475,575 450,650 365,642 335,545',
+        classTier: 'Ngư dân, Công nhân bốc xếp, Chủ quán địa phương',
+        safety: 'Nhộn nhịp ban ngày • Khu kho lạnh Pier 4-6 nhạy cảm về đêm',
+        signal: '4G tốt trên bờ • Mất sóng sau 5-7 km ra khơi',
+        vibe: 'Linh hồn cổ xưa nhất của Alder Bay: mùi muối mặn, cá tươi, dầu diesel, tiếng hải âu và ánh đèn vàng ấm từ quán ăn đêm Salty Pine.',
+        notes: 'Khu vực dễ xin việc làm thêm nhất cho sinh viên; Pier 4-6 vẫn xuất than cầm chừng từ mỏ Blackridge.'
+      },
+      {
+        id: 'timberline',
+        name: 'Timberline & Industrial East',
+        shortName: 'TIMBERLINE & CÔNG NGHIỆP',
+        labelPos: { x: 895, y: 390 },
+        color: '#fb923c',
+        points: '765,300 1005,275 1030,455 965,545 770,515',
+        classTier: 'Công nhân mỏ than, Thợ rừng, Tài xế xe tải, Thợ cơ khí',
+        safety: 'Ổn định ban ngày • Rìa kho bãi và đường núi vắng lặng về đêm',
+        signal: '4G yếu dần theo sườn núi • Kiểm lâm & mỏ dùng thêm bộ đàm VHF',
+        vibe: 'Bụi bặm, thực dụng, đậm mùi mùn cưa và dầu máy. Cửa ngõ dẫn vào Rừng nguyên sinh Cascadia và tuyến đường dài 18km lên Mỏ Than Blackridge.',
+        notes: 'Chịu ảnh hưởng kinh tế nặng nhất sau cú phá sản mỏ than; thành trì của Nghiệp đoàn Lao động 412.'
+      },
+      {
+        id: 'maple_mud',
+        name: 'Maple & Mud Suburbs',
+        shortName: 'MAPLE & MUD SUBURBS',
+        labelPos: { x: 845, y: 775 },
+        color: '#10b981',
+        points: '695,675 960,655 1005,830 950,925 725,905 685,785',
+        classTier: 'Trung lưu bản địa lâu năm (Giáo viên, Y tá, Viên chức về hưu)',
+        safety: 'Rất an toàn (Cộng đồng khép kín, hàng xóm đều biết mặt nhau)',
+        signal: '4G ổn định trong nhà • Dễ mất điện/Wi-Fi khi bão gió làm đổ cành thông',
+        vibe: 'Khu ngoại ô yên tĩnh xây từ thập niên 1950–60 rợp bóng cây phong sát bìa rừng. Mùa thu đầy lá phong đỏ, mùa mưa bùn đất bám đầy gót giày.',
+        notes: 'Nơi đặt ngôi nhà gỗ hai tầng của gia đình Alex (sống cùng mẹ kế và chị kế). Có nai đi lạc và gấu mèo lục thùng rác.'
+      },
+      {
+        id: 'rust_flats',
+        name: 'Rust Flats & Old Track (Khu Ổ Chuột)',
+        shortName: 'RUST FLATS (XÓM RAY)',
+        labelPos: { x: 525, y: 760 },
+        color: '#f43f5e',
+        points: '410,672 640,665 655,810 585,875 430,855 385,755',
+        classTier: 'Tầng lớp đáy, Công nhân mất việc bị siết nhà, Người vô gia cư',
+        safety: 'Nguy cơ cao nhất thị trấn (Trộm vặt, đập kính xe, chợ đen, ẩu đả tối)',
+        signal: 'Không có cáp quang • 4G rất yếu (1-2 vạch) do vùng trũng & vỏ nhôm nhà di động',
+        vibe: 'Vùng đất trũng ẩm lạnh kẹp giữa cửa sông sình lầy và nhánh đường sắt chở than bỏ hoang. Nhà di động lợp bạt xanh, motel cũ và xe van trú mưa.',
+        notes: 'Phình to nhanh chóng sau cú phá sản mỏ Blackridge. Địa bàn hoạt động của nhóm đường phố Trackside Crew.'
+      }
+    ];
+
+    // Danh sách 36 địa điểm chi tiết trên bản đồ
+    const POIS = [
+      // === ĐỜI SỐNG & GIA ĐÌNH (living - màu xanh lục) ===
+      {
+        id: 'alex_home',
+        name: 'Nhà Gia Đình Alex',
+        zone: 'maple_mud',
+        category: 'living',
+        x: 865, y: 782,
+        featured: true,
+        hours: 'Nhà riêng • 24/7',
+        desc: 'Ngôi nhà gỗ hai tầng xây từ thập niên 1960 có hiên trước, gara nhỏ và sân sau giáp hàng rào bìa rừng phong. Nơi Alex sống cùng mẹ kế và chị kế sau khi cha mất vì tai nạn.',
+        sensory: 'Mùi gỗ thông cũ, tiếng sàn cót két nhẹ, mùi cà phê sáng trong bếp và tiếng mưa rơi lộp bộp trên lá phong ngoài cửa sổ.',
+        rpgHook: 'Điểm xuất phát mặc định của người chơi. Cách ĐH Hillcrest 15 phút ô tô / 25 phút xe buýt tuyến 4.'
+      },
+      {
+        id: 'maple_park',
+        name: 'Công Viên Cộng Đồng Maple & Mud',
+        zone: 'maple_mud',
+        category: 'living',
+        x: 785, y: 745,
+        hours: '06:00 – 22:00',
+        desc: 'Công viên rợp bóng phong lá rộng nằm giữa khu dân cư. Có sân chơi trẻ em, ghế gỗ và nhà chòi cộng đồng—nơi diễn ra Hội Chợ Lá Phong & Rượu Táo Ép tháng 10.',
+        sensory: 'Mùi lá phong ẩm mục, tiếng chó sủa vui và mùi táo quế nóng mỗi dịp thu về.',
+        rpgHook: 'Nơi hàng xóm tản bộ buổi sáng, dễ bắt gặp tin tức nội bộ khu phố hoặc tổ chức dã ngoại gia đình.'
+      },
+      {
+        id: 'hillcrest_uni',
+        name: 'Đại Học Bang Alder Bay (ABSU)',
+        zone: 'hillcrest',
+        category: 'living',
+        x: 705, y: 215,
+        featured: true,
+        hours: 'Giảng đường 07:00 – 21:00 • Thư viện mở tới 23:00',
+        desc: 'Thành lập năm 1974 trên sườn đồi nhìn ra biển, nổi tiếng về Hải dương học, Lâm nghiệp và Kinh tế địa phương. Quy mô hơn 6.000 sinh viên.',
+        sensory: 'Tiếng chuông hết tiết, mùi giấy cũ lẫn cà phê mang đi, gió biển mát lạnh lùa qua bãi cỏ đồi.',
+        rpgHook: 'Nơi Alex học đại học, gặp bạn học, tham gia CLB và trụ sở đài sinh viên KHILL 89.3 FM + nhóm bảo tồn Cascadia Green Watch.'
+      },
+      {
+        id: 'suds_spin',
+        name: 'Tiệm Giặt Là Tự Động Suds & Spin',
+        zone: 'hillcrest',
+        category: 'living',
+        x: 618, y: 262,
+        hours: '06:00 – 22:00 ($4/lượt)',
+        desc: 'Tiệm giặt sấy tự động phục vụ khu nhà trọ sinh viên Hillcrest, có máy bán đồ ăn vặt và dãy ghế nhựa.',
+        sensory: 'Ấm sực mùi bột giặt, hơi nước ẩm và tiếng lồng máy quay đều đều át tiếng mưa ngoài kính.',
+        rpgHook: 'Không gian cực hợp cho các cuộc trò chuyện tình cờ buổi tối với sinh viên hoặc người quen.'
+      },
+      {
+        id: 'cliffside_villas',
+        name: 'Khu Biệt Thự Kính Cliffside',
+        zone: 'cliffside',
+        category: 'living',
+        x: 332, y: 185,
+        hours: 'Khu dân cư có cổng kiểm soát',
+        desc: 'Dãy biệt thự sang trọng nằm dọc triền đá nhìn xuống vịnh của giới nhà giàu, bác sĩ trưởng khoa và dân công nghệ làm việc từ xa.',
+        sensory: 'Im ắng, sạch sẽ, chỉ nghe tiếng gió biển và động cơ êm ru của xe SUV hạng sang.',
+        rpgHook: 'Có căn biệt thự cũ từng thuộc gia đình nhà đầu tư mỏ than Blackridge hiện đang treo biển niêm phong/chờ thanh lý.'
+      },
+
+      // === CẢNG BIỂN, Y TẾ, HÀNH CHÍNH & AN NINH (civic - màu xanh dương) ===
+      {
+        id: 'pier_fish',
+        name: 'Bến Cá & Chợ Hải Sản (Pier 1–3)',
+        zone: 'old_wharf',
+        category: 'civic',
+        x: 365, y: 468,
+        hours: 'Nhộn nhịp nhất 04:30 – 09:00',
+        desc: 'Cầu tàu gỗ lâu đời nơi hơn 60 tàu đánh bắt cua Dungeness và cá hồi cập bến. Địa điểm tổ chức Lễ Chúc Phúc Đoàn Tàu tháng 4.',
+        sensory: 'Mùi muối biển gắt, mùi cá tươi, tiếng còi tàu trong sương sớm và tiếng sư tử biển sủa khàn.',
+        rpgHook: 'Mua hải sản tươi trực tiếp giá mềm ($12–$25) hoặc nghe chuyện giới ngư dân.'
+      },
+      {
+        id: 'pier_cargo',
+        name: 'Bến Hàng Hóa & Kho Lạnh (Pier 4–6)',
+        zone: 'old_wharf',
+        category: 'civic',
+        x: 348, y: 552,
+        hours: '24/7 (Yêu cầu thẻ nhân viên)',
+        desc: 'Khu rào lưới thép nối trực tiếp với nhánh đường sắt chở than cũ. Bốc dỡ gỗ xẻ, than đá từ mỏ Blackridge và hải sản đông lạnh xuất khẩu.',
+        sensory: 'Mùi dầu diesel, tiếng cần cẩu rít, hơi lạnh buốt phả ra từ cửa kho container.',
+        rpgHook: 'Nhận việc phụ kho lạnh bán thời gian lương khá ($19–$22/h). Khu vực nhạy cảm về đêm.'
+      },
+      {
+        id: 'south_marina',
+        name: 'Bến Phà & Du Thuyền South Marina',
+        zone: 'old_wharf',
+        category: 'civic',
+        x: 365, y: 618,
+        hours: '06:00 – 22:00',
+        desc: 'Bến cầu tàu gỗ mới hơn dành cho du thuyền cá nhân, dịch vụ thuê thuyền câu và tuyến phà chở khách ra Đảo Seal Rock.',
+        sensory: 'Tiếng dây buồm gõ lanh canh vào cột nhôm theo gió biển, nước vịnh vỗ nhẹ gầm cầu tàu.',
+        rpgHook: 'Điểm dạo bộ buổi tối ngắm Diễu Hành Thuyền Đèn Giáng Sinh hoặc bắt phà đổi gió.'
+      },
+      {
+        id: 'uscg_station',
+        name: 'Trạm Tuần Duyên Hoa Kỳ (USCG)',
+        zone: 'old_wharf',
+        category: 'civic',
+        x: 332, y: 392,
+        hours: 'Trực chiến 24/7',
+        desc: 'Đóng gần cửa vịnh phía Tây, chuyên cứu hộ tàu cá gặp nạn, tuần tra đường biển và chống buôn lậu ngoài khơi.',
+        sensory: 'Đèn radar xoay chậm trong sương, tiếng xuồng cao tốc tuần tra vang trầm mặt nước.',
+        rpgHook: 'Đang theo dõi sát các tàu máy tắt đèn bất thường xuất hiện những đêm sương mù 6 tháng gần đây.'
+      },
+      {
+        id: 'hospital',
+        name: 'Bệnh Viện Đa Khoa Alder Bay',
+        zone: 'downtown',
+        category: 'civic',
+        x: 562, y: 382,
+        hours: 'Cấp cứu 24/7 • Ngoại trú 07:30 – 17:30',
+        desc: 'Tòa nhà 6 tầng hiện đại có bãi đáp trực thăng y tế trên mái phục vụ cứu hộ rừng sâu và biển khơi. Gần QL 101.',
+        sensory: 'Mùi thuốc sát trùng lạnh, ánh đèn huỳnh quang trắng đều, tiếng giày đế mềm đi vội trên hành lang.',
+        rpgHook: 'Khám thường co-pay $30–$50, cấp cứu $150+. Từng tiếp nhận vài ca "ngộ độc nấm rừng" bí ẩn.'
+      },
+      {
+        id: 'pinecrest_clinic',
+        name: 'Phòng Khám Pinecrest & Hiệu Thuốc 24h',
+        zone: 'maple_mud',
+        category: 'civic',
+        x: 718, y: 642,
+        hours: 'Phòng khám 08:00–20:00 • Hiệu thuốc 24/7',
+        desc: 'Nằm ngay ranh giới Maple & Mud và Downtown. Xử lý nhanh bệnh vặt, khâu vết cắt, bán thuốc không kê đơn và nhu yếu phẩm đêm.',
+        sensory: 'Ánh đèn trắng sạch sẽ, mùi dầu gió và giấy hộp thuốc.',
+        rpgHook: 'Điểm mua thuốc tiện nhất gần nhà Alex; nơi dân địa phương từng đồn thấy thành viên nhà đầu tư phá sản ghé mua đồ.'
+      },
+      {
+        id: 'bank',
+        name: 'Ngân Hàng Pacific Coast Savings & Trust',
+        zone: 'downtown',
+        category: 'civic',
+        x: 618, y: 452,
+        hours: '09:00–17:00 (T2–T6) • 09:00–13:00 (T7)',
+        desc: 'Tòa nhà ốp đá xám 3 tầng trên đại lộ chính Downtown. Chuyên tài khoản cá nhân, vay học phí, thế chấp nhà và tín dụng doanh nghiệp.',
+        sensory: 'Thảm dày êm bước chân, không khí tĩnh lặng nghiêm túc và mùi giấy mới.',
+        rpgHook: 'Xử lý hồ sơ thế chấp nhà/thừa kế của gia đình Alex; nhân viên cũ nắm nhiều góc khuất vụ siết nợ mỏ Blackridge.'
+      },
+      {
+        id: 'city_hall',
+        name: 'Tòa Thị Chính, Bưu Điện USPS & DMV',
+        zone: 'downtown',
+        category: 'civic',
+        x: 662, y: 428,
+        hours: '08:30 – 17:00 (T2 – T6)',
+        desc: 'Trung tâm hành chính thị trấn nơi Hội đồng 7 ủy viên họp công khai. Kế bên là Bưu điện trung tâm và văn phòng bằng lái DMV (luôn đông nghẹt chiều thứ Sáu).',
+        sensory: 'Tiếng máy dập dấu, tiếng rì rầm xếp hàng và tờ thông báo dán kín bảng gỗ.',
+        rpgHook: 'Điểm nóng tranh luận giữa phe xây Resort và phe Bảo tồn; nơi đặt văn phòng đại diện Thanh lý Mỏ Blackridge.'
+      },
+      {
+        id: 'police_fire',
+        name: 'Trụ Sở Cảnh Sát (ABPD) & Cứu Hỏa',
+        zone: 'downtown',
+        category: 'civic',
+        x: 545, y: 448,
+        hours: 'Trực chiến 24/7',
+        desc: 'Trung tâm điều phối an ninh nội thị (~85 sĩ quan) và lực lượng cứu hỏa thị trấn.',
+        sensory: 'Tiếng bộ đàm rè nhẹ, hàng xe tuần tra đậu sẵn trước cổng gạch đỏ.',
+        rpgHook: 'Báo án mất trộm, xử lý va chạm giao thông hoặc tra hỏi thông tin vụ việc công khai.'
+      },
+      {
+        id: 'library',
+        name: 'Thư Viện Công Cộng Alder Bay',
+        zone: 'downtown',
+        category: 'civic',
+        x: 682, y: 495,
+        hours: '09:00–20:00 (T2–T5) • 09:00–17:00 (T6–CN)',
+        desc: 'Cửa sổ kính lớn nhìn ra công viên trung tâm. Miễn phí Wi-Fi mạnh, máy in $0.10/trang và kho lưu trữ báo giấy cũ *Alder Bay Chronicle* từ thế kỷ 19.',
+        sensory: 'Yên tĩnh tuyệt đối, mùi giấy sách cũ ấm áp và tiếng mưa gõ dịu lên khung kính.',
+        rpgHook: 'Thiên đường học bài cho Alex hướng nội, hoặc tra cứu lịch sử mỏ vàng 1908 và vụ phá sản mỏ Blackridge.'
+      },
+      {
+        id: 'transit_hub',
+        name: 'Trạm Trung Chuyển Xe Buýt Alder Transit',
+        zone: 'downtown',
+        category: 'civic',
+        x: 598, y: 525,
+        hours: '05:30 – 23:00',
+        desc: 'Điểm hội tụ của 3 tuyến xe buýt nội thị (1, 4, 7) và bến xe đường dài liên bang dọc QL 101.',
+        sensory: 'Mùi khí thải dầu ấm hòa trong gió lạnh, tiếng phanh hơi xì mạnh và đèn mái che sáng vàng.',
+        rpgHook: 'Nút giao thông chính nếu Alex chưa có xe riêng.'
+      },
+      {
+        id: 'ranger_station',
+        name: 'Trạm Kiểm Lâm Cascadia (USFS)',
+        zone: 'timberline',
+        category: 'civic',
+        x: 968, y: 365,
+        hours: '07:30 – 18:00 (Trực cứu hộ 24/7)',
+        desc: 'Cửa ngõ chính bước vào Rừng nguyên sinh Cascadia. Phát bản đồ đường mòn miễn phí, cấp phép cắm trại ($10/đêm) và cảnh báo gấu/bão.',
+        sensory: 'Nhà gỗ thông mộc mạc, mùi nhựa cây tươi, bản đồ địa hình treo kín tường.',
+        rpgHook: 'Điểm bắt buộc ghé qua nếu muốn đi rừng an toàn hoặc tìm hiểu về các vụ mất tích/cửa hầm vàng bị cạy phá.'
+      },
+      {
+        id: 'st_jude_church',
+        name: 'Nhà Thờ Cộng Đồng St. Jude',
+        zone: 'downtown',
+        category: 'civic',
+        x: 632, y: 565,
+        hours: 'Mở cửa hàng ngày • Thiện nguyện T4 & T7',
+        desc: 'Trung tâm điều phối bếp ăn từ thiện, quyên góp áo ấm mùa đông và tư vấn pháp lý miễn phí cho cư dân khó khăn.',
+        sensory: 'Mùi nến sáp ong, tiếng chuông trầm sáng Chủ Nhật và không khí ấm cúng, không phán xét.',
+        rpgHook: 'Nơi kết nối mạng lưới tình nguyện xuống Rust Flats và nắm bắt tình cảnh thật của các gia đình mất việc.'
+      },
+
+      // === ẨM THỰC, MUA SẮM, GIẢI TRÍ & TIỆN ÍCH (commerce - màu vàng hổ phách) ===
+      {
+        id: 'salty_pine',
+        name: 'Quán Ăn Đêm Salty Pine Diner',
+        zone: 'old_wharf',
+        category: 'commerce',
+        x: 422, y: 495,
+        featured: true,
+        hours: 'Mở cửa 24/7',
+        desc: 'Quán ăn ven cảng kinh điển với ghế da đỏ đã sờn, bánh kếp nóng, burger và cà phê lọc châm đầy miễn phí ($10–$15/bữa).',
+        sensory: 'Ánh đèn vàng ấm áp xuyên qua cửa kính mờ hơi nước, mùi bơ chiên thơm lừng và nhạc đài K-BAY 94.7 FM.',
+        rpgHook: 'Trung tâm tin đồn sống của cả thị trấn—từ ngư dân, tài xế xe tải đến sinh viên chạy deadline đều tụ về đây.'
+      },
+      {
+        id: 'driftwood_wharf',
+        name: 'Driftwood Roasters (Phố Biển)',
+        zone: 'old_wharf',
+        category: 'commerce',
+        x: 432, y: 558,
+        hours: '06:30 – 21:00',
+        desc: 'Tiệm cà phê rang xay tại chỗ nội thất gỗ mộc nhìn ra bến tàu, đầy ổ cắm điện và nhạc acoustic nhẹ.',
+        sensory: 'Hương hạt cà phê rang đậm quyện gió biển mát, tiếng máy pha espresso xì hơi sữa nóng.',
+        rpgHook: 'Điểm làm thêm vị trí barista lý tưởng cho Alex ($16/h + tip) hoặc chỗ hẹn trò chuyện ấm cúng.'
+      },
+      {
+        id: 'driftwood_hillcrest',
+        name: 'Driftwood Roasters (Hillcrest)',
+        zone: 'hillcrest',
+        category: 'commerce',
+        x: 665, y: 278,
+        hours: '06:30 – 22:00',
+        desc: 'Chi nhánh thứ hai sát cổng Đại học Bang Alder Bay, luôn kín bàn vào mùa thi giữa kỳ và cuối kỳ.',
+        sensory: 'Tiếng gõ phím laptop lách cách liên hồi, mùi bánh sừng bò nóng và cà phê sữa yến mạch.',
+        rpgHook: 'Điểm học nhóm tự nhiên với bạn đại học.'
+      },
+      {
+        id: 'harbor_lanes',
+        name: 'Khu Bowling Harbor Lanes',
+        zone: 'old_wharf',
+        category: 'commerce',
+        x: 448, y: 435,
+        hours: '11:00 – 23:30',
+        desc: 'Sàn bowling hoài cổ kèm vài máy game thùng đời cũ, khoai tây chiên giòn và bia thủ công địa phương.',
+        sensory: 'Tiếng bóng lăn ầm ầm đụng pin gỗ, ánh đèn neon xanh hồng và tiếng cười nói rôm rả tối thứ Sáu.',
+        rpgHook: 'Địa điểm đi chơi giải tỏa cực vui cùng chị kế hoặc nhóm bạn.'
+      },
+      {
+        id: 'harbor_fresh',
+        name: 'Siêu Thị Harbor Fresh & Supercenter',
+        zone: 'maple_mud',
+        category: 'commerce',
+        x: 752, y: 678,
+        hours: '06:00 – 23:00',
+        desc: 'Đại siêu thị trên trục đường nối Maple & Mud với Downtown—nơi hầu hết các gia đình đi chợ cuối tuần ($120–$170/tuần cho 3 người).',
+        sensory: 'Tiếng xe đẩy lăn đều, hơi lạnh từ quầy rau củ phun sương và mùi bánh mì mới nướng ở góc tiệm.',
+        rpgHook: 'Điểm dễ tạo cảnh sinh hoạt gia đình đời thường (Alex đi mua đồ ăn tuần cùng mẹ kế) hoặc chạm mặt người quen.'
+      },
+      {
+        id: 'quickstop_maple',
+        name: 'Trạm Xăng & Tiện Lợi QuickStop 101',
+        zone: 'maple_mud',
+        category: 'commerce',
+        x: 682, y: 742,
+        hours: 'Mở cửa 24/7',
+        desc: 'Cây xăng tự phục vụ kèm cửa hàng tiện lợi sáng đèn trắng suốt đêm tại cửa ngõ lối vào Maple & Mud.',
+        sensory: 'Cảm giác lạnh buốt của lon nước ngọt từ tủ kính, mùi cà phê máy $2.50 và tiếng chuông cửa tự động.',
+        rpgHook: 'Điểm dừng quen thuộc khi đi học/làm thêm về khuya hoặc mua pin, ô mưa trước cơn bão.'
+      },
+      {
+        id: 'alder_plaza',
+        name: 'Khu Mua Sắm Alder Plaza & Rạp The Strand',
+        zone: 'downtown',
+        category: 'commerce',
+        x: 650, y: 472,
+        hours: 'Cửa hàng 09:00–21:00 • Rạp phim tới 23:30',
+        desc: 'Tổ hợp bán mở gồm tiệm đồ dã ngoại/áo chống nước Gore-Tex, tiệm sửa laptop, hiệu sách, cắt tóc bình dân và rạp chiếu phim cổ điển The Strand (vé sinh viên $11, thứ Ba $7).',
+        sensory: 'Mùi bơ bỏng ngô ngọt lịm trước cổng rạp đèn neon thập niên 1970.',
+        rpgHook: 'Mua đồ nghề thiết yếu sống ở Alder Bay hoặc đi xem phim cuối tuần.'
+      },
+      {
+        id: 'rec_center',
+        name: 'Trung Tâm Thể Dục & Bể Bơi Cộng Đồng',
+        zone: 'downtown',
+        category: 'commerce',
+        x: 615, y: 345,
+        hours: '05:30 – 21:30 ($8/lượt • $28/tháng SV)',
+        desc: 'Nằm giữa Downtown và Hillcrest. Có phòng tập tạ, sân bóng rổ trong nhà, lớp tự vệ và bể bơi nước ấm rất đông vào mùa đông mưa lạnh.',
+        sensory: 'Mùi clo nhẹ hòa hơi nước ấm áp, tiếng bóng rổ đập sàn gỗ vang vọng.',
+        rpgHook: 'Nơi rèn luyện chỉ số Thể lực cho Alex và gặp gỡ cư dân đa lứa tuổi.'
+      },
+      {
+        id: 'millers_garage',
+        name: 'Xưởng Sửa Xe Miller\'s & Nghiệp Đoàn 412',
+        zone: 'timberline',
+        category: 'commerce',
+        x: 842, y: 455,
+        hours: '07:30 – 18:00 (T2 – T7)',
+        desc: 'Xưởng sửa xe thật thà giá rẻ của ông Miller (đang có tin đồn ông sắp nghỉ hưu vì đau khớp), nằm ngay gần hội quán Nghiệp đoàn Công nhân Cảng–Gỗ–Mỏ 412.',
+        sensory: 'Mùi dầu nhớt, cao su lốp xe, tiếng súng vặn ốc khí nén và giọng nói cộc lốc thẳng tính.',
+        rpgHook: 'Chỗ sửa xe cũ giá phải chăng và nơi lắng nghe trực tiếp sự phẫn nộ của cựu công nhân mỏ Blackridge.'
+      },
+
+      // === KHU Ổ CHUỘT RUST FLATS (underbelly - màu đỏ hồng) ===
+      {
+        id: 'rays_pawn',
+        name: 'Tiệm Cầm Đồ Ray\'s Pawn & Scrap',
+        zone: 'rust_flats',
+        category: 'underbelly',
+        x: 562, y: 695,
+        hours: '09:00 – 20:00',
+        desc: 'Nằm ngay đầu lối vào Rust Flats. Mua bán đồ cũ, dụng cụ sửa chữa, guitar, laptop đời sâu và đồ cầm cố của người túng thiếu.',
+        sensory: 'Mùi kim loại gỉ lẫn bụi giấy cũ, tiếng chuông đồng gắn trên cửa lưới sắt.',
+        rpgHook: 'Chủ tiệm biết rõ đồ ăn cắp trôi về đâu và ai đang nợ tiền; cũng là mắt xích trung gian tin tức ở Rust Flats.'
+      },
+      {
+        id: 'pine_hollow',
+        name: 'Khu Nhà Di Động Pine Hollow & Anchor Motel',
+        zone: 'rust_flats',
+        category: 'underbelly',
+        x: 502, y: 768,
+        hours: 'Khu dân cư • An ninh thấp về đêm',
+        desc: 'Hàng chục căn nhà di động vỏ nhôm thập niên 70 căng bạt xanh chống dột bên cạnh dãy nhà trọ motel cho thuê theo tuần. Đông đúc hẳn lên từ sau vụ phá sản mỏ than.',
+        sensory: 'Tiếng mưa gõ ồn ào trên mái nhôm, mùi bùn cửa sông ẩm mốc và khói củi đốt trong thùng phuy.',
+        rpgHook: 'Nhiều cựu công nhân mỏ bị ngân hàng siết nhà đã phải dạt về đây sinh sống.'
+      },
+      {
+        id: 'low_tide_liquor',
+        name: 'Quán Rượu & Tạp Hóa Low Tide Liquor',
+        zone: 'rust_flats',
+        category: 'underbelly',
+        x: 452, y: 722,
+        hours: '08:00 – 00:00',
+        desc: 'Cửa hàng lắp song sắt dày bán bia rẻ, thuốc lá, mì ly và điện thoại trả trước. Bãi xe phía trước là điểm hay xảy ra cãi vã buổi tối.',
+        sensory: 'Đèn huỳnh quang chớp nhẹ, mùi thuốc lá rẻ và tiếng nhạc phát từ loa ô tô cũ.',
+        rpgHook: 'Điểm tụ tập thường xuyên của vài tay thuộc nhóm Trackside Crew.'
+      },
+      {
+        id: 'old_coal_sheds',
+        name: 'Khu Nhà Kho Than Cũ & Xóm Lều Ven Ray',
+        zone: 'rust_flats',
+        category: 'underbelly',
+        x: 582, y: 785,
+        hours: 'Bỏ hoang • Nguy hiểm ban đêm',
+        desc: 'Dãy kho gạch hoang dọc nhánh đường sắt chở than cũ cùng xóm xe van, lều bạt của người vô gia cư (The Spur). Cách đó không xa là bãi phát đồ ăn St. Jude Outreach (mở T4 & T7).',
+        sensory: 'Gió lạnh rít qua khung cửa vỡ, mùi sắt gỉ và than bụi cũ đọng dưới vũng nước mưa.',
+        rpgHook: 'Địa bàn giao dịch chợ đen của Trackside Crew và điểm giao nhận kín của tầng đáy buôn lậu.'
+      },
+
+      // === MỎ THAN, ĐỊA DANH LỊCH SỬ & ĐIỂM NÓNG (landmark - màu tím/slate) ===
+      {
+        id: 'beacon_point',
+        name: 'Ngọn Hải Đăng Beacon Point (1888)',
+        zone: 'cliffside',
+        category: 'landmark',
+        x: 158, y: 215,
+        featured: true,
+        hours: 'Bãi ngắm cảnh 24/7 • Tháp đã khóa niêm phong',
+        desc: 'Xây năm 1888 thời cơn sốt vàng để dẫn đường tàu quặng, nay đã ngừng hoạt động. Điểm ngắm pháo hoa 4/7, cá voi di cư và nơi giới trẻ tụ tập hóng gió.',
+        sensory: 'Gió biển thổi rát mặt, tiếng sóng đập dữ dội vào vách bazan phía dưới và sương mù bảng lảng.',
+        rpgHook: 'Có tin đồn ánh đèn pin chớp tắt lạ trên đỉnh tháp những đêm sương dày.'
+      },
+      {
+        id: 'ghost_shipwreck',
+        name: 'Xác Tàu Đánh Cá Ma (1962)',
+        zone: 'cliffside',
+        category: 'landmark',
+        x: 245, y: 88,
+        hours: 'Chỉ lộ rõ khi thủy triều cực thấp',
+        desc: 'Bộ khung sắt gỉ sét của con tàu mắc cạn từ trận bão lịch sử năm 1962 nhô lên khỏi lớp cát đen bãi đá phía Bắc.',
+        sensory: 'Vị muối mặn buốt, tiếng sóng rút ào ạt cực mạnh qua khe đá.',
+        rpgHook: 'Dòng chảy rút ngầm rất nguy hiểm khi chạng vạng; điểm chụp ảnh ưa thích của sinh viên.'
+      },
+      {
+        id: 'blackridge_mine',
+        name: 'Mỏ Than Lộ Thiên Blackridge',
+        zone: 'timberline',
+        category: 'landmark',
+        x: 1285, y: 128,
+        featured: true,
+        hours: 'Khu vực cấm • Bảo vệ chủ nợ canh 24/7',
+        desc: 'Mỏ than bậc thang khổng lồ trên dãy núi cách Timberline 18km đường núi. Từng được nhà đầu tư rót vốn mở rộng nhưng sạt lở, kiện tụng môi trường và đứt gãy vốn dẫn tới phá sản 1–2 năm trước. Hiện chạy cầm chừng dưới quyền quản lý chủ nợ.',
+        sensory: 'Bụi than xám đen, tiếng máy bơm nước ù ù liên tục dưới đáy moong và không khí núi lạnh buốt.',
+        rpgHook: 'Tâm chấn kinh tế–xã hội của cả thị trấn Alder Bay và câu chuyện gia đình nhà đầu tư phá sản.'
+      },
+      {
+        id: 'south_beach_resort',
+        name: 'Bãi Biển Phía Nam (Khu Đề Xuất Resort)',
+        zone: 'rust_flats',
+        category: 'landmark',
+        x: 342, y: 878,
+        hours: 'Tự do 24/7 • Cẩn thận sóng lén',
+        desc: 'Dải bãi cát hoang sơ phủ đầy gỗ trôi trắng bệch (*driftwood*), nơi đốt lửa trại tối sau Lễ Tạ Ơn. Đang là tâm điểm tranh cãi vì tập đoàn Pacific Crest Group muốn mua xây khu nghỉ dưỡng cao cấp.',
+        sensory: 'Mùi gỗ ướt, khói lửa trại ấm áp và tiếng sóng Thái Bình Dương gầm đều.',
+        rpgHook: 'Nơi biểu tình ôn hòa của sinh viên Hillcrest hoặc điểm đi dạo yên tĩnh tránh ồn ào.'
+      },
+
+      // === LỚP BÍ MẬT & THẾ GIỚI NGẦM (secret - chỉ hiện khi bật GM Mode) ===
+      {
+        id: 'sec_gold_mines',
+        name: '[GM] Hầm Vàng Cổ 1908 & Bãi Nấm Ghostcap',
+        zone: 'timberline',
+        category: 'secret',
+        secret: true,
+        x: 1118, y: 285,
+        hours: 'Niêm phong (Bị cạy khóa lén ban đêm)',
+        desc: 'Hệ thống hầm lò vàng bỏ hoang từ năm 1908. Gỗ chống mục nát giàu khoáng chất là môi trường hoàn hảo cho loài nấm phát sáng gây ảo giác Blue Lantern / Ghostcap sinh trưởng.',
+        sensory: 'Lạnh buốt, mùi bùn sắt gỉ nồng và ánh sáng xanh lục lam lập lòe trong bóng tối đặc quánh.',
+        rpgHook: 'Cội nguồn giai thoại "Kẻ Trắng Bệch Trong Hầm Vàng". Nguy cơ sập đá, khí ngạt và đụng độ đội gác hầm của đường dây buôn lậu.'
+      },
+      {
+        id: 'sec_moss_walker',
+        name: '[GM] Bãi Nấm Lõi Rừng & Điểm "Người Rêu"',
+        zone: 'timberline',
+        category: 'secret',
+        secret: true,
+        x: 1172, y: 518,
+        hours: 'Mất sóng hoàn toàn',
+        desc: 'Rừng tùng đỏ cổ thụ mục rỗng mọc dày nấm Ghostcap. Đội bảo vệ mặc đồ ngụy trang rêu của Đường Dây Đèn Lồng thường gõ gỗ vào thân cây để hù dọa khách đi lạc quay đầu.',
+        sensory: 'Tiếng gõ gỗ trầm đục vang đều trong sương mù, không gian tĩnh lặng bất thường.',
+        rpgHook: 'Nơi tồn tại 10% bí ẩn chưa lời giải—ngay cả thợ hái nấm của băng đảng cũng từ chối đi sâu hơn điểm này sau khi trời tối.'
+      },
+      {
+        id: 'sec_drying_lab',
+        name: '[GM] Xưởng Sấy Lạnh Nấm Ẩn (Gara Hoang)',
+        zone: 'timberline',
+        category: 'secret',
+        secret: true,
+        x: 912, y: 445,
+        hours: 'Hoạt động kín từ 23:00 – 04:00',
+        desc: 'Gara gỗ cũ thuê dài hạn ẩn sau dãy kho bỏ hoang rìa Timberline, lắp buồng sấy lạnh chân không di động để giữ nguyên ánh sáng và hoạt chất nấm trước khi đóng gói xuất đi.',
+        sensory: 'Tiếng máy nén lạnh rì rầm rất nhỏ sau lớp tường cách âm và mùi đất ẩm lạnh.',
+        rpgHook: 'Mắt xích tầng giữa cực kỳ nguy hiểm của tổ chức The Blue Tide—phát hiện nơi này sẽ bị đe dọa trực tiếp.'
+      },
+      {
+        id: 'sec_beacon_signal',
+        name: '[GM] Điểm Phát Tín Hiệu Thuyền Lậu',
+        zone: 'cliffside',
+        category: 'secret',
+        secret: true,
+        x: 175, y: 248,
+        hours: 'Chỉ xuất hiện đêm sương mù dày',
+        desc: 'Trinh sát của Đường Dây Đèn Lồng lẻn lên tháp hải đăng Beacon Point dùng đèn pin chớp mã báo hiệu cho thuyền máy tắt đèn biết tàu Tuần Duyên đã rời khỏi cửa vịnh hay chưa.',
+        sensory: 'Ánh chớp sáng yếu ớt xuyên sương và tiếng động cơ giảm thanh ù trầm dưới mặt sóng ("Bóng Dưới Làn Sương Vịnh").',
+        rpgHook: 'Giải mã thực tế phía sau cả hai tin đồn địa phương ở Beacon Point và vịnh Alder.'
+      },
+      {
+        id: 'sec_south_spores',
+        name: '[GM] Vệt Nấm Rìa Rừng Đông Nam',
+        zone: 'maple_mud',
+        category: 'secret',
+        secret: true,
+        x: 1148, y: 735,
+        hours: 'Phát sáng rõ sau mưa thu/đông',
+        desc: 'Một khe suối ẩm nhỏ sâu khoảng 5km sau khu Maple & Mud có vài cụm nấm phát sáng tự nhiên chưa bị băng đảng khai thác triệt để.',
+        sensory: 'Ánh xanh mờ ảo dưới tán dương xỉ ướt đẫm sương đêm.',
+        rpgHook: 'Mồi câu nhẹ nhàng nhất nếu người chơi muốn tình cờ phát hiện sự tồn tại của nấm Ghostcap mà chưa đụng độ băng đảng.'
+      }
+    ];
+
+    // =========================================================================
+    // TRẠNG THÁI ỨNG DỤNG & BẢN ĐỒ
+    // =========================================================================
+    const state = {
+      scale: 1,
+      tx: 0,
+      ty: 0,
+      isDragging: false,
+      dragStartX: 0,
+      dragStartY: 0,
+      dragMoved: false,
+      gmMode: false,
+      layers: {
+        zones: true,
+        transport: true,
+        hazards: false
+      },
+      selectedId: 'alex_home',
+      selectedType: 'poi', // 'poi' | 'zone'
+      activeTab: 'info',
+      activeCategory: 'all',
+      routeFrom: 'alex_home',
+      routeTo: 'hillcrest_uni',
+      activeRoute: null
+    };
+
+    const CAT_COLORS = {
+      living: '#10b981',     // Emerald
+      civic: '#38bdf8',      // Sky
+      commerce: '#f59e0b',   // Amber
+      underbelly: '#f43f5e', // Rose
+      landmark: '#a855f7',   // Purple
+      secret: '#22d3ee'      // Cyan glow
+    };
+
+    const CAT_LABELS = {
+      living: 'Đời sống & Nhà ở',
+      civic: 'Cảng, Y tế & Công cộng',
+      commerce: 'Ẩm thực & Dịch vụ',
+      underbelly: 'Khu Rust Flats',
+      landmark: 'Mỏ & Địa danh',
+      secret: 'Bí mật / Thế giới ngầm (GM)'
+    };
+
+    // Tham chiếu DOM
+    const svgEl = document.getElementById('alder-map-svg');
+    const worldEl = document.getElementById('map-world');
+    const viewportEl = document.getElementById('map-viewport');
+    const zonesLayer = document.getElementById('layer-zones');
+    const poisLayer = document.getElementById('layer-pois');
+    const routeLayer = document.getElementById('layer-route');
+    const transportLayer = document.getElementById('layer-transport');
+    const hazardsLayer = document.getElementById('layer-hazards');
+    const secretsLayer = document.getElementById('layer-secrets');
+    const sidebarEl = document.getElementById('sidebar');
+    const toastEl = document.getElementById('map-toast');
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.add('opacity-0'), 2400);
+    }
+
+    // =========================================================================
+    // RENDER CÁC PHÂN KHU (ZONES) VÀ ĐỊA ĐIỂM (POIS) LÊN SVG
+    // =========================================================================
+    function createSvgEl(tag, attrs = {}) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        el.setAttribute(k, v);
+      }
+      return el;
+    }
+
+    function renderZones() {
+      zonesLayer.innerHTML = '';
+      ZONES.forEach(z => {
+        const g = createSvgEl('g', { 'data-zone-id': z.id });
+        const poly = createSvgEl('polygon', {
+          points: z.points,
+          fill: z.color,
+          'fill-opacity': '0.16',
+          stroke: z.color,
+          'stroke-width': '2',
+          'stroke-opacity': '0.55',
+          'stroke-dasharray': z.id === 'rust_flats' ? '6 4' : 'none',
+          class: 'zone-polygon'
+        });
+
+        poly.addEventListener('click', (e) => {
+          if (state.dragMoved) return;
+          e.stopPropagation();
+          selectZone(z.id);
+        });
+
+        // Nhãn tên phân khu
+        const text = createSvgEl('text', {
+          x: z.labelPos.x,
+          y: z.labelPos.y,
+          'text-anchor': 'middle',
+          fill: z.color,
+          'fill-opacity': '0.9',
+          'font-size': '12.5',
+          'font-weight': '800',
+          'letter-spacing': '1.2',
+          filter: 'url(#textShadow)',
+          'pointer-events': 'none'
+        });
+        text.textContent = z.shortName;
+
+        g.appendChild(poly);
+        g.appendChild(text);
+        zonesLayer.appendChild(g);
+      });
+    }
+
+    function getVisiblePois() {
+      return POIS.filter(p => !p.secret || state.gmMode);
+    }
+
+    function renderPois() {
+      poisLayer.innerHTML = '';
+      const visible = getVisiblePois();
+      document.getElementById('poi-count').textContent = visible.length;
+
+      visible.forEach(p => {
+        const color = CAT_COLORS[p.category] || '#cbd5e1';
+        const isSelected = state.selectedType === 'poi' && state.selectedId === p.id;
+        const g = createSvgEl('g', {
+          transform: `translate(${p.x}, ${p.y})`,
+          class: 'poi-group',
+          'data-poi-id': p.id
+        });
+
+        // Vòng phát sáng nếu đang được chọn hoặc là Nhà Alex
+        if (isSelected || p.id === 'alex_home') {
+          const ring = createSvgEl('circle', {
+            cx: 0, cy: 0,
+            r: isSelected ? 10 : 8,
+            fill: 'none',
+            stroke: isSelected ? '#ffffff' : color,
+            'stroke-width': isSelected ? '2' : '1.5',
+            class: 'pulse-ring'
+          });
+          g.appendChild(ring);
+        }
+
+        // Hình dạng marker (hình thoi cho GM Secret, tròn viền đậm cho điểm thường)
+        if (p.secret) {
+          const diamond = createSvgEl('polygon', {
+            points: '0,-9 9,0 0,9 -9,0',
+            fill: '#083344',
+            stroke: '#22d3ee',
+            'stroke-width': isSelected ? '2.8' : '2'
+          });
+          const core = createSvgEl('circle', { cx: 0, cy: 0, r: 3, fill: '#67e8f9' });
+          g.appendChild(diamond);
+          g.appendChild(core);
+        } else {
+          const outer = createSvgEl('circle', {
+            cx: 0, cy: 0,
+            r: p.featured ? 8.5 : 6.2,
+            fill: '#0f172a',
+            stroke: isSelected ? '#ffffff' : color,
+            'stroke-width': isSelected ? '3' : (p.featured ? '2.5' : '2')
+          });
+          const inner = createSvgEl('circle', {
+            cx: 0, cy: 0,
+            r: p.featured ? 4 : 2.8,
+            fill: color
+          });
+          g.appendChild(outer);
+          g.appendChild(inner);
+        }
+
+        // Nhãn tên ngắn trên bản đồ (hiển thị đẹp, ưu tiên điểm nổi bật hoặc đang chọn)
+        const showLabel = p.featured || isSelected || p.secret || state.scale >= 1.25;
+        if (showLabel) {
+          const labelY = p.featured ? -14 : -11;
+          const shortTitle = p.name.replace('[GM] ', '');
+          const label = createSvgEl('text', {
+            x: 0,
+            y: labelY,
+            'text-anchor': 'middle',
+            fill: isSelected ? '#ffffff' : (p.secret ? '#67e8f9' : '#f1f5f9'),
+            'font-size': isSelected ? '11.5' : (p.featured ? '11' : '9.5'),
+            'font-weight': (isSelected || p.featured) ? '700' : '600',
+            filter: 'url(#textShadow)',
+            'pointer-events': 'none'
+          });
+          label.textContent = shortTitle;
+          g.appendChild(label);
+        }
+
+        // Vùng click rộng dễ chạm trên mobile
+        const hitArea = createSvgEl('circle', {
+          cx: 0, cy: 0, r: 15, fill: 'transparent'
+        });
+        g.appendChild(hitArea);
+
+        g.addEventListener('click', (e) => {
+          if (state.dragMoved) return;
+          e.stopPropagation();
+          selectPoi(p.id, false);
+          openSidebarOnMobile();
+        });
+
+        poisLayer.appendChild(g);
+      });
+    }
+
+    // =========================================================================
+    // CHỌN ĐỊA ĐIỂM / PHÂN KHU & CẬP NHẬT SIDEBAR THÔNG TIN
+    // =========================================================================
+    function selectPoi(id, shouldCenter = true) {
+      const poi = POIS.find(p => p.id === id);
+      if (!poi) return;
+      if (poi.secret && !state.gmMode) {
+        toggleGmMode(true);
+      }
+      state.selectedType = 'poi';
+      state.selectedId = id;
+      renderPois();
+      renderInfoPanel();
+      switchTab('info');
+      if (shouldCenter) {
+        centerOnPoint(poi.x, poi.y, Math.max(state.scale, 1.45));
+      }
+    }
+
+    function selectZone(zoneId) {
+      const zone = ZONES.find(z => z.id === zoneId);
+      if (!zone) return;
+      state.selectedType = 'zone';
+      state.selectedId = zoneId;
+      renderPois();
+      renderInfoPanel();
+      switchTab('info');
+      openSidebarOnMobile();
+    }
+
+    function renderInfoPanel() {
+      const container = document.getElementById('tab-info');
+      if (state.selectedType === 'zone') {
+        const z = ZONES.find(item => item.id === state.selectedId);
+        if (!z) return;
+        const zonePois = getVisiblePois().filter(p => p.zone === z.id);
+        container.innerHTML = `
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border"
+                  style="color:${z.color}; border-color:${z.color}55; background:${z.color}18">
+                  Phân Khu Thị Trấn
+                </span>
+                <h2 class="text-lg font-bold text-white mt-1.5 leading-snug">${z.name}</h2>
+              </div>
+            </div>
+
+            <p class="text-xs text-slate-300 leading-relaxed bg-slate-800/60 border border-slate-700/70 rounded-xl p-3">
+              ${z.vibe}
+            </p>
+
+            <div class="grid grid-cols-1 gap-2 text-xs">
+              <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-3">
+                <p class="text-[10px] font-bold uppercase text-slate-400 mb-1">Tầng lớp cư dân</p>
+                <p class="text-slate-200">${z.classTier}</p>
+              </div>
+              <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-3">
+                <p class="text-[10px] font-bold uppercase text-slate-400 mb-1">Mức độ an ninh</p>
+                <p class="text-slate-200">${z.safety}</p>
+              </div>
+              <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-3">
+                <p class="text-[10px] font-bold uppercase text-slate-400 mb-1">Sóng di động & Internet</p>
+                <p class="text-slate-200">${z.signal}</p>
+              </div>
+              <div class="bg-teal-950/30 border border-teal-800/40 rounded-xl p-3">
+                <p class="text-[10px] font-bold uppercase text-teal-400 mb-1">Ghi chú cốt truyện</p>
+                <p class="text-teal-100/90 leading-relaxed">${z.notes}</p>
+              </div>
+            </div>
+
+            <div class="pt-2">
+              <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">
+                Địa điểm trong khu vực (${zonePois.length})
+              </p>
+              <div class="space-y-1.5">
+                ${zonePois.map(p => `
+                  <button onclick="selectPoi('${p.id}', true)"
+                    class="w-full text-left px-3 py-2 rounded-lg bg-slate-800/70 hover:bg-slate-700/80 border border-slate-700/60 flex items-center justify-between transition">
+                    <span class="flex items-center gap-2 min-w-0">
+                      <span class="w-2 h-2 rounded-full shrink-0" style="background:${CAT_COLORS[p.category]}"></span>
+                      <span class="text-xs font-medium text-slate-100 truncate">${p.name}</span>
+                    </span>
+                    <span class="text-[10px] text-slate-400 shrink-0 ml-2">Xem →</span>
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // Hiển thị chi tiết POI
+      const p = POIS.find(item => item.id === state.selectedId);
+      if (!p) return;
+      const z = ZONES.find(item => item.id === p.zone);
+      const color = CAT_COLORS[p.category];
+      const distInfo = p.id !== 'alex_home' ? estimateTravel(POIS.find(x => x.id === 'alex_home'), p) : null;
+
+      container.innerHTML = `
+        <div class="space-y-3.5">
+          <div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border"
+                style="color:${color}; border-color:${color}55; background:${color}18">
+                ${CAT_LABELS[p.category]}
+              </span>
+              ${z ? `<button onclick="selectZone('${z.id}')" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">📍 ${z.shortName}</button>` : ''}
+            </div>
+            <h2 class="text-lg font-bold text-white mt-2 leading-snug">${p.name}</h2>
+            <p class="text-[11px] font-mono text-slate-400 mt-1">🕒 ${p.hours}</p>
+          </div>
+
+          <p class="text-xs text-slate-200 leading-relaxed bg-slate-800/60 border border-slate-700/70 rounded-xl p-3">
+            ${p.desc}
+          </p>
+
+          <div class="bg-slate-800/40 border border-slate-800 rounded-xl p-3">
+            <p class="text-[10px] font-bold uppercase text-amber-400 mb-1">Cảm quan (Sensory Focus)</p>
+            <p class="text-xs text-slate-300 leading-relaxed">${p.sensory}</p>
+          </div>
+
+          <div class="${p.secret ? 'bg-cyan-950/40 border-cyan-500/40' : 'bg-teal-950/30 border-teal-800/40'} border rounded-xl p-3">
+            <p class="text-[10px] font-bold uppercase ${p.secret ? 'text-cyan-300' : 'text-teal-400'} mb-1">
+              ${p.secret ? 'Ghi chú GM / Thế giới ngầm' : 'Gợi ý nhập vai'}
+            </p>
+            <p class="text-xs ${p.secret ? 'text-cyan-100' : 'text-teal-100/90'} leading-relaxed">${p.rpgHook}</p>
+          </div>
+
+          ${distInfo ? `
+            <div class="bg-slate-800/70 border border-slate-700 rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between">
+                <p class="text-[10px] font-bold uppercase text-slate-400">Từ Nhà Alex tới đây</p>
+                <span class="text-xs font-mono font-semibold text-teal-300">~${distInfo.km} km</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5 text-center text-[11px]">
+                <div class="bg-slate-900/80 rounded-lg py-1.5 px-1">
+                  <div class="text-slate-400 text-[10px]">Ô tô</div>
+                  <div class="font-semibold text-slate-100">${distInfo.car}</div>
+                </div>
+                <div class="bg-slate-900/80 rounded-lg py-1.5 px-1">
+                  <div class="text-slate-400 text-[10px]">Xe buýt</div>
+                  <div class="font-semibold text-slate-100">${distInfo.bus}</div>
+                </div>
+                <div class="bg-slate-900/80 rounded-lg py-1.5 px-1">
+                  <div class="text-slate-400 text-[10px]">Đi bộ</div>
+                  <div class="font-semibold text-slate-100">${distInfo.walk}</div>
+                </div>
+              </div>
+              <button onclick="quickRouteFromAlex('${p.id}')"
+                class="w-full mt-1 py-1.5 rounded-lg bg-teal-600/20 hover:bg-teal-600/35 border border-teal-500/40 text-teal-200 text-xs font-semibold transition">
+                Vẽ lộ trình từ Nhà Alex →
+              </button>
+            </div>
+          ` : `
+            <div class="bg-emerald-950/30 border border-emerald-700/40 rounded-xl p-3 text-xs text-emerald-200">
+              🏠 Đây là ngôi nhà của Alex tại khu <strong>Maple & Mud Suburbs</strong>. Bấm vào bất kỳ điểm nào khác trên bản đồ để xem khoảng cách và thời gian di chuyển từ đây.
+            </div>
+          `}
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // DANH BẠ ĐỊA ĐIỂM & TÌM KIẾM
+    // =========================================================================
+    function renderDirectory(filterText = '') {
+      const listEl = document.getElementById('directory-list');
+      const q = filterText.trim().toLowerCase();
+      const visible = getVisiblePois().filter(p => {
+        const matchCat = state.activeCategory === 'all' || p.category === state.activeCategory;
+        const z = ZONES.find(x => x.id === p.zone);
+        const matchQuery = !q ||
+          p.name.toLowerCase().includes(q) ||
+          p.desc.toLowerCase().includes(q) ||
+          (z && z.name.toLowerCase().includes(q));
+        return matchCat && matchQuery;
+      });
+
+      if (visible.length === 0) {
+        listEl.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">Không tìm thấy địa điểm phù hợp.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = visible.map(p => {
+        const z = ZONES.find(x => x.id === p.zone);
+        const color = CAT_COLORS[p.category];
+        const activeCls = (state.selectedType === 'poi' && state.selectedId === p.id)
+          ? 'border-teal-400/70 bg-slate-800'
+          : 'border-slate-800 bg-slate-800/40 hover:bg-slate-800/80';
+        return `
+          <button onclick="selectPoi('${p.id}', true)"
+            class="w-full text-left p-2.5 rounded-xl border ${activeCls} transition flex items-start gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full mt-1 shrink-0" style="background:${color}"></span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-semibold text-slate-100 truncate">${p.name}</p>
+              <p class="text-[11px] text-slate-400 truncate">${z ? z.shortName : ''} • ${p.hours}</p>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function populateRouteSelects() {
+      const fromSel = document.getElementById('route-from');
+      const toSel = document.getElementById('route-to');
+      const visible = getVisiblePois();
+      const optionsHtml = visible.map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+      fromSel.innerHTML = optionsHtml;
+      toSel.innerHTML = optionsHtml;
+      fromSel.value = visible.some(p => p.id === state.routeFrom) ? state.routeFrom : 'alex_home';
+      toSel.value = visible.some(p => p.id === state.routeTo) ? state.routeTo : 'hillcrest_uni';
+    }
+
+    // =========================================================================
+    // TÍNH KHOẢNG CÁCH & VẼ LỘ TRÌNH DI CHUYỂN
+    // =========================================================================
+    function estimateTravel(p1, p2) {
+      if (!p1 || !p2) return null;
+      // Quy đổi pixel bản đồ sang km thực tế (tỷ lệ hiệu chỉnh theo địa hình thực Alder Bay)
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const pxDist = Math.hypot(dx, dy);
+
+      // Các điểm trên núi/rừng sâu có đường quanh co nên nhân hệ số địa hình
+      const isMountainOrForest = (p) => ['blackridge_mine', 'sec_gold_mines', 'sec_moss_walker', 'sec_south_spores'].includes(p.id);
+      let km = (pxDist / 58) * 1.15;
+      if (p1.id === 'blackridge_mine' || p2.id === 'blackridge_mine') {
+        km = Math.max(km * 1.55, 18.0);
+      } else if (isMountainOrForest(p1) || isMountainOrForest(p2)) {
+        km *= 1.35;
+      }
+      km = Math.max(0.4, Math.round(km * 10) / 10);
+
+      // Tính thời gian theo phương tiện
+      const carMins = Math.max(3, Math.round((km / 36) * 60 + 2));
+      const walkMins = Math.round((km / 4.5) * 60);
+      const bikeMins = Math.max(4, Math.round((km / 14) * 60));
+
+      // Xe buýt không lên mỏ than hay rừng sâu
+      let busStr = 'Không có tuyến';
+      if (!isMountainOrForest(p1) && !isMountainOrForest(p2) && p1.id !== 'ghost_shipwreck' && p2.id !== 'ghost_shipwreck') {
+        const busMins = Math.max(10, Math.round(carMins * 1.55 + 6));
+        busStr = `~${busMins} phút`;
+      }
+
+      const fmtMins = (m) => m >= 60 ? `${Math.floor(m / 60)}g ${m % 60}p` : `~${m} phút`;
+
+      return {
+        km: km.toFixed(1),
+        car: fmtMins(carMins),
+        bike: fmtMins(bikeMins),
+        bus: busStr,
+        walk: fmtMins(walkMins),
+        terrainNote: (isMountainOrForest(p1) || isMountainOrForest(p2))
+          ? 'Đoạn đường có địa hình đồi núi/đường mòn rừng, nên mang áo chống nước và đèn pin.'
+          : (p1.zone === 'rust_flats' || p2.zone === 'rust_flats')
+            ? 'Xe buýt chỉ dừng ngoài trục QL 101, cần đi bộ thêm 5–10 phút vào sâu trong Rust Flats.'
+            : 'Đường nhựa thông thoáng; chú ý sương mù sáng sớm và bão gió mùa đông.'
+      };
+    }
+
+    function drawRoute(fromId, toId) {
+      const p1 = POIS.find(p => p.id === fromId);
+      const p2 = POIS.find(p => p.id === toId);
+      if (!p1 || !p2 || p1.id === p2.id) {
+        showToast('Hãy chọn 2 địa điểm khác nhau.');
+        return;
+      }
+      state.routeFrom = fromId;
+      state.routeTo = toId;
+      state.activeRoute = { p1, p2 };
+
+      routeLayer.innerHTML = '';
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2 - 22;
+
+      const pathBg = createSvgEl('path', {
+        d: `M ${p1.x},${p1.y} Q ${mx},${my} ${p2.x},${p2.y}`,
+        fill: 'none',
+        stroke: '#0f172a',
+        'stroke-width': '6',
+        'stroke-linecap': 'round'
+      });
+      const pathFg = createSvgEl('path', {
+        d: `M ${p1.x},${p1.y} Q ${mx},${my} ${p2.x},${p2.y}`,
+        fill: 'none',
+        stroke: '#2dd4bf',
+        'stroke-width': '3',
+        'stroke-dasharray': '8 6',
+        'stroke-linecap': 'round'
+      });
+
+      const info = estimateTravel(p1, p2);
+      const badge = createSvgEl('g', { transform: `translate(${mx}, ${my + 8})` });
+      badge.appendChild(createSvgEl('rect', {
+        x: -36, y: -11, width: 72, height: 22, rx: 11,
+        fill: '#0f172a', stroke: '#2dd4bf', 'stroke-width': '1.5'
+      }));
+      const txt = createSvgEl('text', {
+        x: 0, y: 4, 'text-anchor': 'middle', fill: '#5eead4',
+        'font-size': '10.5', 'font-weight': '700', 'font-family': 'JetBrains Mono'
+      });
+      txt.textContent = `~${info.km} km`;
+      badge.appendChild(txt);
+
+      routeLayer.appendChild(pathBg);
+      routeLayer.appendChild(pathFg);
+      routeLayer.appendChild(badge);
+
+      // Cập nhật bảng kết quả
+      const resEl = document.getElementById('route-result');
+      resEl.classList.remove('hidden');
+      resEl.innerHTML = `
+        <div class="flex items-center justify-between border-b border-slate-700 pb-2">
+          <span class="text-xs font-bold text-teal-300">Khoảng cách ước tính</span>
+          <span class="text-sm font-mono font-bold text-white">~${info.km} km</span>
+        </div>
+        <div class="text-[11px] text-slate-300 space-y-1">
+          <p><span class="text-slate-400">Từ:</span> <strong>${p1.name}</strong></p>
+          <p><span class="text-slate-400">Đến:</span> <strong>${p2.name}</strong></p>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs pt-1">
+          <div class="bg-slate-900/80 rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">🚗 Ô tô cá nhân</div>
+            <div class="font-bold text-slate-100 mt-0.5">${info.car}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">🚌 Xe buýt Transit</div>
+            <div class="font-bold text-slate-100 mt-0.5">${info.bus}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">🚲 Xe đạp</div>
+            <div class="font-bold text-slate-100 mt-0.5">${info.bike}</div>
+          </div>
+          <div class="bg-slate-900/80 rounded-lg p-2">
+            <div class="text-[10px] text-slate-400">🚶 Đi bộ</div>
+            <div class="font-bold text-slate-100 mt-0.5">${info.walk}</div>
+          </div>
+        </div>
+        <p class="text-[11px] text-amber-300/90 leading-relaxed pt-1 border-t border-slate-700/80">
+          ${info.terrainNote}
+        </p>
+      `;
+
+      centerOnPoint((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, Math.min(state.scale, 1.15));
+    }
+
+    window.quickRouteFromAlex = function(targetId) {
+      document.getElementById('route-from').value = 'alex_home';
+      document.getElementById('route-to').value = targetId;
+      switchTab('travel');
+      drawRoute('alex_home', targetId);
+    };
+
+    window.selectPoi = selectPoi;
+    window.selectZone = selectZone;
+
+    // =========================================================================
+    // PAN & ZOOM BẢN ĐỒ (CHUỘT + CẢM ỨNG MOBILE)
+    // =========================================================================
+    function applyTransform() {
+      worldEl.setAttribute('transform', `translate(${state.tx}, ${state.ty}) scale(${state.scale})`);
+    }
+
+    function clampTransform() {
+      const minScale = 0.72;
+      const maxScale = 3.2;
+      state.scale = Math.max(minScale, Math.min(maxScale, state.scale));
+      const limitX = 750 * state.scale;
+      const limitY = 550 * state.scale;
+      state.tx = Math.max(-limitX, Math.min(limitX, state.tx));
+      state.ty = Math.max(-limitY, Math.min(limitY, state.ty));
+    }
+
+    function zoomBy(factor, pivotX = 700, pivotY = 500) {
+      const oldScale = state.scale;
+      const newScale = Math.max(0.72, Math.min(3.2, oldScale * factor));
+      const ratio = newScale / oldScale;
+      state.tx = pivotX - (pivotX - state.tx) * ratio;
+      state.ty = pivotY - (pivotY - state.ty) * ratio;
+      state.scale = newScale;
+      clampTransform();
+      applyTransform();
+      // Cập nhật nhãn chi tiết khi vượt ngưỡng phóng to
+      if ((oldScale < 1.25 && newScale >= 1.25) || (oldScale >= 1.25 && newScale < 1.25)) {
+        renderPois();
+      }
+    }
+
+    function centerOnPoint(x, y, targetScale = 1.45) {
+      const prevScale = state.scale;
+      state.scale = targetScale;
+      state.tx = 700 - x * state.scale;
+      state.ty = 500 - y * state.scale;
+      clampTransform();
+      applyTransform();
+      if ((prevScale < 1.25 && targetScale >= 1.25) || (prevScale >= 1.25 && targetScale < 1.25)) {
+        renderPois();
+      }
+    }
+
+    function resetView() {
+      state.scale = 1;
+      state.tx = 0;
+      state.ty = 0;
+      applyTransform();
+      renderPois();
+    }
+
+    function clientToSvg(clientX, clientY) {
+      const rect = svgEl.getBoundingClientRect();
+      // ViewBox là 1400 x 1000 với preserveAspectRatio mặc định xMidYMid meet
+      const scaleX = rect.width / 1400;
+      const scaleY = rect.height / 1000;
+      const fitScale = Math.min(scaleX, scaleY);
+      const offsetX = (rect.width - 1400 * fitScale) / 2;
+      const offsetY = (rect.height - 1000 * fitScale) / 2;
+      return {
+        x: (clientX - rect.left - offsetX) / fitScale,
+        y: (clientY - rect.top - offsetY) / fitScale,
+        fitScale
+      };
+    }
+
+    // Kéo chuột
+    viewportEl.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      state.isDragging = true;
+      state.dragMoved = false;
+      state.dragStartX = e.clientX;
+      state.dragStartY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!state.isDragging) return;
+      const dx = e.clientX - state.dragStartX;
+      const dy = e.clientY - state.dragStartY;
+      if (Math.hypot(dx, dy) > 4) state.dragMoved = true;
+      const { fitScale } = clientToSvg(e.clientX, e.clientY);
+      state.tx += dx / fitScale;
+      state.ty += dy / fitScale;
+      state.dragStartX = e.clientX;
+      state.dragStartY = e.clientY;
+      clampTransform();
+      applyTransform();
+    });
+
+    window.addEventListener('mouseup', () => {
+      state.isDragging = false;
+      setTimeout(() => { state.dragMoved = false; }, 30);
+    });
+
+    // Cuộn chuột zoom tại con trỏ
+    viewportEl.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const pt = clientToSvg(e.clientX, e.clientY);
+      const factor = e.deltaY < 0 ? 1.15 : 0.87;
+      zoomBy(factor, pt.x, pt.y);
+    }, { passive: false });
+
+    // Cảm ứng 1 ngón kéo & 2 ngón pinch zoom trên mobile
+    let lastTouchDist = null;
+    viewportEl.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) {
+        state.isDragging = true;
+        state.dragMoved = false;
+        state.dragStartX = e.touches[0].clientX;
+        state.dragStartY = e.touches[0].clientY;
+        lastTouchDist = null;
+      } else if (e.touches.length === 2) {
+        state.isDragging = false;
+        lastTouchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    viewportEl.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 1 && state.isDragging) {
+        const dx = e.touches[0].clientX - state.dragStartX;
+        const dy = e.touches[0].clientY - state.dragStartY;
+        if (Math.hypot(dx, dy) > 5) state.dragMoved = true;
+        const { fitScale } = clientToSvg(e.touches[0].clientX, e.touches[0].clientY);
+        state.tx += dx / fitScale;
+        state.ty += dy / fitScale;
+        state.dragStartX = e.touches[0].clientX;
+        state.dragStartY = e.touches[0].clientY;
+        clampTransform();
+        applyTransform();
+      } else if (e.touches.length === 2 && lastTouchDist) {
+        e.preventDefault();
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        const pt = clientToSvg(midX, midY);
+        zoomBy(dist / lastTouchDist, pt.x, pt.y);
+        lastTouchDist = dist;
+      }
+    }, { passive: false });
+
+    viewportEl.addEventListener('touchend', () => {
+      state.isDragging = false;
+      lastTouchDist = null;
+      setTimeout(() => { state.dragMoved = false; }, 40);
+    });
+
+    // =========================================================================
+    // ĐIỀU KHIỂN GIAO DIỆN (TABS, LAYERS, GM MODE, SEARCH)
+    // =========================================================================
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll('.sidebar-tab').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('border-teal-400', active);
+        btn.classList.toggle('text-teal-300', active);
+        btn.classList.toggle('bg-slate-900/80', active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-slate-400', !active);
+      });
+      document.getElementById('tab-info').classList.toggle('hidden', tabName !== 'info');
+      document.getElementById('tab-directory').classList.toggle('hidden', tabName !== 'directory');
+      document.getElementById('tab-travel').classList.toggle('hidden', tabName !== 'travel');
+    }
+
+    function openSidebarOnMobile() {
+      sidebarEl.classList.remove('translate-x-full');
+    }
+
+    function closeSidebarOnMobile() {
+      sidebarEl.classList.add('translate-x-full');
+    }
+
+    function toggleGmMode(forceState = null) {
+      state.gmMode = forceState !== null ? forceState : !state.gmMode;
+      secretsLayer.classList.toggle('hidden', !state.gmMode);
+      const btn = document.getElementById('btn-gm-mode');
+      const dot = document.getElementById('gm-dot');
+      const legendSecret = document.getElementById('legend-secret');
+
+      if (state.gmMode) {
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition bg-cyan-950/90 border-cyan-400/70 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.28)]';
+        dot.className = 'w-2 h-2 rounded-full bg-cyan-300 shadow-[0_0_6px_#22d3ee]';
+        legendSecret.classList.remove('hidden');
+        legendSecret.classList.add('flex');
+        showToast('Đã bật Lớp Bí Mật (GM): Hiện nấm phát sáng & đường dây buôn lậu');
+      } else {
+        btn.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+        legendSecret.classList.add('hidden');
+        legendSecret.classList.remove('flex');
+        // Nếu đang chọn điểm bí mật thì chuyển về Nhà Alex
+        const curPoi = POIS.find(p => p.id === state.selectedId);
+        if (curPoi && curPoi.secret) {
+          state.selectedId = 'alex_home';
+          renderInfoPanel();
+        }
+        showToast('Đã ẩn Lớp Bí Mật (Chế độ người chơi thường)');
+      }
+
+      renderPois();
+      renderDirectory(document.getElementById('mobile-search-input').value);
+      populateRouteSelects();
+    }
+
+    function setupEvents() {
+      // Nút zoom
+      document.getElementById('btn-zoom-in').addEventListener('click', () => zoomBy(1.28));
+      document.getElementById('btn-zoom-out').addEventListener('click', () => zoomBy(0.78));
+      document.getElementById('btn-zoom-reset').addEventListener('click', resetView);
+
+      // Nút focus nhà Alex
+      document.getElementById('btn-focus-alex').addEventListener('click', () => {
+        selectPoi('alex_home', true);
+        openSidebarOnMobile();
+      });
+
+      // Nút GM mode
+      document.getElementById('btn-gm-mode').addEventListener('click', () => toggleGmMode());
+
+      // Sidebar mobile
+      document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+        sidebarEl.classList.toggle('translate-x-full');
+      });
+      document.getElementById('btn-close-sidebar').addEventListener('click', closeSidebarOnMobile);
+
+      // Tabs trong sidebar
+      document.querySelectorAll('.sidebar-tab').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      // Các nút bật/tắt layer
+      document.querySelectorAll('.layer-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const key = chip.dataset.layer;
+          state.layers[key] = !state.layers[key];
+          const active = state.layers[key];
+
+          if (key === 'zones') zonesLayer.classList.toggle('hidden', !active);
+          if (key === 'transport') transportLayer.classList.toggle('hidden', !active);
+          if (key === 'hazards') hazardsLayer.classList.toggle('hidden', !active);
+
+          if (active) {
+            if (key === 'zones') chip.className = 'layer-chip active px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-teal-500/20 border border-teal-400/50 text-teal-200 backdrop-blur-md transition';
+            if (key === 'transport') chip.className = 'layer-chip active px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500/20 border border-amber-400/50 text-amber-200 backdrop-blur-md transition';
+            if (key === 'hazards') chip.className = 'layer-chip active px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-rose-500/25 border border-rose-400/60 text-rose-200 backdrop-blur-md transition';
+          } else {
+            chip.className = 'layer-chip px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-900/80 border border-slate-700 text-slate-400 backdrop-blur-md transition hover:bg-slate-800';
+          }
+        });
+      });
+
+      // Lọc danh mục trong tab danh bạ
+      document.querySelectorAll('.cat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.activeCategory = btn.dataset.cat;
+          document.querySelectorAll('.cat-btn').forEach(b => {
+            const on = b.dataset.cat === state.activeCategory;
+            b.className = on
+              ? 'cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-teal-600 text-white'
+              : 'cat-btn px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-slate-300 hover:bg-slate-700';
+          });
+          renderDirectory(document.getElementById('mobile-search-input').value);
+        });
+      });
+
+      // Tìm kiếm trong danh bạ
+      document.getElementById('mobile-search-input').addEventListener('input', (e) => {
+        renderDirectory(e.target.value);
+      });
+
+      // Tìm kiếm nhanh trên thanh header (Desktop)
+      const searchInput = document.getElementById('search-input');
+      const searchBox = document.getElementById('search-results');
+      searchInput.addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        if (!q) {
+          searchBox.classList.add('hidden');
+          return;
+        }
+        const matchedPois = getVisiblePois().filter(p => p.name.toLowerCase().includes(q) || p.desc.toLowerCase().includes(q));
+        const matchedZones = ZONES.filter(z => z.name.toLowerCase().includes(q));
+        if (matchedPois.length === 0 && matchedZones.length === 0) {
+          searchBox.innerHTML = `<div class="p-3 text-xs text-slate-400">Không có kết quả nào.</div>`;
+        } else {
+          searchBox.innerHTML = [
+            ...matchedZones.map(z => `
+              <button class="w-full text-left px-3 py-2 hover:bg-slate-800 text-xs flex items-center gap-2 border-b border-slate-800/60" data-pick-zone="${z.id}">
+                <span class="w-2 h-2 rounded-sm shrink-0" style="background:${z.color}"></span>
+                <span class="text-slate-100 font-semibold truncate">${z.name}</span>
+              </button>
+            `),
+            ...matchedPois.map(p => `
+              <button class="w-full text-left px-3 py-2 hover:bg-slate-800 text-xs flex items-center gap-2 border-b border-slate-800/60" data-pick-poi="${p.id}">
+                <span class="w-2 h-2 rounded-full shrink-0" style="background:${CAT_COLORS[p.category]}"></span>
+                <span class="text-slate-200 truncate">${p.name}</span>
+              </button>
+            `)
+          ].join('');
+        }
+        searchBox.classList.remove('hidden');
+
+        searchBox.querySelectorAll('[data-pick-poi]').forEach(el => {
+          el.addEventListener('click', () => {
+            selectPoi(el.dataset.pickPoi, true);
+            searchBox.classList.add('hidden');
+            searchInput.value = '';
+          });
+        });
+        searchBox.querySelectorAll('[data-pick-zone]').forEach(el => {
+          el.addEventListener('click', () => {
+            selectZone(el.dataset.pickZone);
+            searchBox.classList.add('hidden');
+            searchInput.value = '';
+          });
+        });
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!searchInput.contains(e.target) && !searchBox.contains(e.target)) {
+          searchBox.classList.add('hidden');
+        }
+      });
+
+      // Tính lộ trình
+      document.getElementById('btn-calc-route').addEventListener('click', () => {
+        const f = document.getElementById('route-from').value;
+        const t = document.getElementById('route-to').value;
+        drawRoute(f, t);
+      });
+      document.getElementById('btn-clear-route').addEventListener('click', () => {
+        routeLayer.innerHTML = '';
+        state.activeRoute = null;
+        document.getElementById('route-result').classList.add('hidden');
+        showToast('Đã xóa tuyến đường');
+      });
+    }
+
+    // =========================================================================
+    // KHỞI CHẠY ỨNG DỤNG
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        renderZones();
+        renderPois();
+        renderInfoPanel();
+        renderDirectory();
+        populateRouteSelects();
+        setupEvents();
+        applyTransform();
+      } catch (err) {
+        console.error('Lỗi khởi tạo bản đồ Alder Bay:', err);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,18 @@
+﻿================================================================================
+# **Hồ Sơ Người Chơi (User Profile Template)**
+# Người chơi điền các thông tin bên dưới trước khi bắt đầu nhập vai. Những mục không bắt buộc có thể xóa hoặc để trống.
+================================================================================
+
+<user_profile>
+Tên nhân vật: Alex (Bắt buộc)
+Tuổi tác: 18 (Bắt buộc)
+Giới tính / Chủng tộc: Nam Con người (Bắt buộc)
+Thân phận / Nghề nghiệp: Sinh viên (Bắt buộc)
+Ngoại hình & Trang phục: 1m8 (Tùy chọn)
+Tính cách & Thói quen: Hướng nôj (Tùy chọn)
+Bối cảnh xuất thân & Quá khứ: Sống với mẹ và chị kế cha mất do tai nạn mẹ đã bỏ đi khi còn nhỏ (Tùy chọn)
+Năng lực / Kỹ năng ban đầu: [Công pháp, kỹ năng sinh tồn, võ nghệ, dị năng] (Tùy chọn)
+Tài sản & Trang bị ban đầu: [Vũ khí, tiền bạc khởi điểm, vật phẩm gia truyền] (Tùy chọn)
+Mục tiêu & Động lực: [Tìm kiếm người thân, báo thù, trường sinh, lập nghiệp] (Tùy chọn)
+Lối chơi / Kỳ vọng người chơi: Thích xây dựng mối quan hệ] (Tùy chọn)
+</user_profile>

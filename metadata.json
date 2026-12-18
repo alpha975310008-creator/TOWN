@@ -1,0 +1,6 @@
+{
+  "name": "Alder Bay — Nhập Vai POV1",
+  "description": "Trò chơi nhập vai thế giới mở góc nhìn thứ nhất (POV1) tại thị trấn ven biển Vịnh Alder, Tây Bắc Thái Bình Dương.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
